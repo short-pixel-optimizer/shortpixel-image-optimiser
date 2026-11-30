@@ -44,6 +44,16 @@ if ( ! defined( 'ABSPATH' ) ) {
  * removed before any work starts, so a second call finds nothing to do;
  * every move also checks the source exists and the target does not.
  *
+ * Known limitation, caused by an upstream bug in Media File Renamer: on
+ * its move-to-another-folder action the WebP/AVIF of the MAIN file are
+ * lost. MFR's move() hands its own WebP/AVIF step the new path relative to
+ * the uploads dir, so the two files land below PHP's working directory
+ * before onMediaRenamed() runs, and SPIO's meta keeps naming them.
+ * Thumbnails are not affected, and MFR's rename() passes the absolute path
+ * and works. SPIO does not work around this: once MFR passes the absolute
+ * path in move() as well, the two files arrive in the new folder and
+ * moveCompanion() finds them in place, with no change needed here.
+ *
  * Self-boots at file-load time (no singleton wrapper).
  */
 class MediaFileRenamer

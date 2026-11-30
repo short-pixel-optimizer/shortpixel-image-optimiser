@@ -70,6 +70,10 @@ if ( '1' === getenv( 'SPIO_PARTNER_PLUGINS' ) ) {
 		// Real Beaver Builder Lite (free, wp.org). It has no replacer2
 		// module: its layouts go through the generic serialized-meta path.
 		'beaver-builder-lite-version/fl-builder.php',
+		// Real Media File Renamer (free, wp.org): renames and moves the
+		// files of an attachment; SPIO's backups and WebP/AVIF follow
+		// through class/external/MediaFileRenamer.php.
+		'media-file-renamer/media-file-renamer.php',
 		// Commercial — extracted from tests/partner-plugins/ when
 		// present; silently skipped (like the rest) when not.
 		'sitepress-multilingual-cms/sitepress.php',
@@ -190,6 +194,7 @@ if ( '1' === getenv( 'SPIO_PARTNER_PLUGINS' ) ) {
 					'bricks',
 					'polylang',
 					'amazon-s3-and-cloudfront',
+					'media-file-renamer',
 				);
 				foreach ( $partner_domains as $partner_domain ) {
 					if ( false !== strpos( (string) $message, '<code>' . $partner_domain . '</code>' ) ) {

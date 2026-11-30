@@ -196,6 +196,17 @@ has no replacer module of its own, so `test-CompatBeaverBuilder.php`
 covers how its serialized layout data (`_fl_builder_data` /
 `_fl_builder_draft`) goes through the generic replacer.
 
+Media File Renamer is downloaded from wordpress.org with the others.
+`test-CompatMediaFileRenamer.php` calls its own rename, undo and move on
+images SPIO optimized, and checks that SPIO's backups, WebP/AVIF files and
+meta follow (`class/external/MediaFileRenamer.php`). The plugin only
+registers its automatic renaming for a logged-in administrator, so it stays
+passive in every other compat test. The hook-level counterpart, which needs
+no plugin, is `tests/Integration/test-MediaFileRenamer.php`. One test pins
+an upstream bug of the plugin (its move action misplaces the main file's
+WebP/AVIF); it turns red when a Media File Renamer release fixes it, and is
+then flipped.
+
 Commercial partner THEMES go in `tests/partner-themes/` (gitignored), the
 same way: `--compat` extracts each zip into the themes dir (re-extracting
 when the zip is newer) and `tests/bootstrap.php` makes Bricks the active

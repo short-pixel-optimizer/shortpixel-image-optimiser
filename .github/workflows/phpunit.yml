@@ -457,7 +457,7 @@ jobs:
           # keeps the suite honest against what users actually install.
           PLUGIN_DIR="$WP_CORE_DIR/wp-content/plugins"
           mkdir -p "$PLUGIN_DIR"
-          for SLUG in woocommerce nextgen-gallery amazon-s3-and-cloudfront; do
+          for SLUG in woocommerce nextgen-gallery amazon-s3-and-cloudfront media-file-renamer; do
             echo "=== Downloading $SLUG (latest stable)"
             curl -sSL "https://downloads.wordpress.org/plugin/$SLUG.latest-stable.zip" -o "/tmp/$SLUG.zip"
             unzip -qo "/tmp/$SLUG.zip" -d "$PLUGIN_DIR"
