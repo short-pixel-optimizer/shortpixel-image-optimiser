@@ -150,6 +150,135 @@ class FrontendDeliveryTest extends SPIO_IntegrationTestCase {
 		$this->assertStringContainsString( '.webp 1024w', $output, 'Webp srcset must keep the 1024w descriptor' );
 	}
 
+	// -------------------------------------------------------------------
+	// Empty srcset entries
+	// -------------------------------------------------------------------
+
+	/**
+	 * Run the conversion and collect every PHP notice, warning or
+	 * deprecation it raises.
+	 *
+	 * @param string $html Markup to convert.
+	 * @return array{0: string, 1: string[]} The output and the messages raised.
+	 */
+	private function convertHtmlCollectingPhpErrors( string $html ): array {
+		$errors = array();
+		set_error_handler(
+			function ( $errno, $errstr, $errfile, $errline ) use ( &$errors ) {
+				$errors[] = $errstr . ' @ ' . basename( $errfile ) . ':' . $errline;
+				return true;
+			}
+		);
+		try {
+			$output = $this->convertHtml( $html );
+		} finally {
+			restore_error_handler();
+		}
+		return array( $output, $errors );
+	}
+
+	/**
+	 * Markup whose srcset holds an empty entry, as themes and lazy-load
+	 * scripts print it. `%s` is the image URL.
+	 */
+	public function emptySrcsetEntryMarkup(): array {
+		return array(
+			'srcset with a trailing comma' => array( '<img src="%1$s" srcset="%1$s 300w, %1$s 600w,">' ),
+			'srcset with a double comma'   => array( '<img src="%1$s" srcset="%1$s 300w,, %1$s 600w">' ),
+			'empty srcset attribute'       => array( '<img src="%1$s" srcset="">' ),
+			'empty data-srcset attribute'  => array( '<img src="%1$s" data-srcset="" class="lazyload">' ),
+		);
+	}
+
+	/**
+	 * An empty srcset entry raises no PHP warning. The conversion looks every
+	 * entry up as a file, so an empty entry is a file with an empty path;
+	 * on a busy site a warning there is written to the error log on every
+	 * page view.
+	 *
+	 * @dataProvider emptySrcsetEntryMarkup
+	 */
+	public function test_empty_srcset_entry_raises_no_php_warning( string $markup ) {
+		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->makeCompanion( $attachment_id, 'webp' );
+		$url  = wp_get_attachment_url( $attachment_id );
+		$html = sprintf( $markup, $url );
+
+		// SENTINEL: the same image without the empty entry is converted, so the conversion runs on this markup.
+		$this->assertStringContainsString( '<picture>', $this->convertHtml( '<img src="' . $url . '">' ), 'Sentinel: the image has a WebP and is converted.' );
+
+		list( $output, $errors ) = $this->convertHtmlCollectingPhpErrors( $html );
+
+		$this->assertSame( array(), $errors, 'No PHP notice or warning is raised.' );
+		$this->assertStringContainsString( $url, $output, 'The image is still in the output.' );
+	}
+
+	/**
+	 * A srcset with a stray comma still gets its WebP sources: every real
+	 * entry is converted with its descriptor, and the original <img> stays
+	 * as the fallback.
+	 *
+	 * @dataProvider strayCommaSrcsetMarkup
+	 */
+	public function test_srcset_with_a_stray_comma_converts_the_real_entries( string $markup ) {
+		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->makeCompanion( $attachment_id, 'webp' );
+		$url      = wp_get_attachment_url( $attachment_id );
+		$webp_url = preg_replace( '/\.jpg$/', '.webp', $url );
+		$html     = sprintf( $markup, $url );
+
+		list( $output, $errors ) = $this->convertHtmlCollectingPhpErrors( $html );
+
+		$this->assertSame( array(), $errors, 'No PHP notice or warning is raised.' );
+		$this->assertStringContainsString( '<picture>', $output );
+		$this->assertStringContainsString( 'type="image/webp"', $output );
+		$this->assertStringContainsString( $webp_url . ' 300w', $output, 'The 300w entry is converted.' );
+		$this->assertStringContainsString( $webp_url . ' 600w', $output, 'The 600w entry is converted.' );
+		$this->assertStringContainsString( 'src="' . $url . '"', $output, 'The original src stays as the fallback.' );
+	}
+
+	public function strayCommaSrcsetMarkup(): array {
+		$all = $this->emptySrcsetEntryMarkup();
+		return array(
+			'srcset with a trailing comma' => $all['srcset with a trailing comma'],
+			'srcset with a double comma'   => $all['srcset with a double comma'],
+		);
+	}
+
+	/**
+	 * Pins a known defect: an <img> with a normal src and an EMPTY srcset
+	 * (or an empty data-srcset, as lazy-load scripts print it) gets no
+	 * WebP/AVIF, although its src has them. The conversion takes the srcset
+	 * as the source list whenever the attribute is present; an empty one
+	 * yields a single empty entry, nothing is found for it, and the image
+	 * is returned as it is. A browser ignores an empty srcset and loads src.
+	 * @todo See PictureController::convertImage(): skip empty srcset
+	 *       entries and fall back to src when the srcset has none.
+	 * When fixed, this test fails; flip it: the image is wrapped in a
+	 * <picture> with the WebP of its src.
+	 *
+	 * @dataProvider emptySrcsetAttributeMarkup
+	 */
+	public function test_img_with_an_empty_srcset_gets_no_webp_pinned_for_deferred_fix( string $markup ) {
+		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->makeCompanion( $attachment_id, 'webp' );
+		$url  = wp_get_attachment_url( $attachment_id );
+		$html = sprintf( $markup, $url );
+
+		// SENTINEL: without the empty attribute the same image is converted.
+		$this->assertStringContainsString( 'type="image/webp"', $this->convertHtml( '<img src="' . $url . '">' ), 'Sentinel: the src has a WebP and is converted on its own.' );
+
+		$this->assertSame( $html, $this->convertHtml( $html ), 'Pinned: fixed? The image is wrapped in a <picture> with its WebP — flip this pin.' );
+	}
+
+	public function emptySrcsetAttributeMarkup(): array {
+		$all = $this->emptySrcsetEntryMarkup();
+		return array(
+			'empty srcset attribute'      => $all['empty srcset attribute'],
+			'empty data-srcset attribute' => $all['empty data-srcset attribute'],
+		);
+	}
+
 	/**
 	 * Regression for FrontImage::buildImage(): buildImage()
 	 * is also the frontend WebP/AVIF delivery path via parseReplacement()'s

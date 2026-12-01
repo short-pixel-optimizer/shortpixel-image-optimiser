@@ -293,6 +293,15 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
    * srcset strings to produce a <picture> element with appropriate <source>
    * elements.
    *
+   * @todo An empty srcset entry (a trailing or double comma, an empty srcset
+   *       or data-srcset attribute) is looked up as a file with an empty
+   *       path. Nothing is found, and UtilHelper::spNormalizePath() returns
+   *       early for it, so no warning is raised. Two effects remain: an
+   *       <img> whose srcset or data-srcset is empty gets no WebP/AVIF
+   *       although its src has them, and a stray comma is copied into the
+   *       generated srcset. Suggested fix: skip empty entries here and use
+   *       src when the srcset has none.
+   *
    * @param array $match preg_replace_callback match array; $match[0] is the full <img> tag HTML.
    * @return string <picture>…</picture> HTML when WebP/AVIF variants exist, or the original <img> tag.
    */
