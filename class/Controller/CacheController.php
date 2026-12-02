@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -109,6 +110,7 @@ class CacheController extends \ShortPixel\Controller
 
     if ($cache->exists())
     {
+
       $cache->delete();
     }
 
@@ -123,6 +125,16 @@ class CacheController extends \ShortPixel\Controller
   public function deleteItemObject(CacheModel $cache)
   {
     $cache->delete();
+
+    $name = $cache->getName();
+
+    // On Delete, also remove the cache.
+    if (isset(self::$cached_items[$name]))
+    {
+       unset(self::$cached_items[$name]); 
+    }
+
+
   }
 
 }

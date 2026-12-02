@@ -1,5 +1,7 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
+
 
 if (! defined('ABSPATH')) {
   exit; // Exit if accessed directly.
@@ -10,7 +12,26 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 class QuotaController
 {
   protected static $instance;
+
+  /**
+   * Transient that marks the stored quota as fresh. While it exists the
+   * stored quota is used as is; once it expires the next request asks the
+   * API. It is also set, for a minute, while a request is asking the API,
+   * so other requests keep using the stored quota instead of starting a
+   * check of their own.
+   *
+   * @var string
+   */
   const CACHE_NAME = 'quotaData';
+
+  /**
+   * Option that holds the last quota answer of the API (remote format). It
+   * does not expire, so there is always a quota to answer with while a
+   * new one is being fetched.
+   *
+   * @var string
+   */
+  const OPTION_NAME = 'spio_quota_data';
   /**
    * Whether the quota was loaded in this request, from the cache or from
    * the API. hasQuota() loads it once, on its first call, and then answers
@@ -18,7 +39,7 @@ class QuotaController
    *
    * @var bool
    */
-  protected $did_quota_load = false; 
+  protected $did_quota_load = false;
 
 
   /**
@@ -46,18 +67,20 @@ class QuotaController
   ];
 
   /**
-   * Takes the quota from the cache when it holds a complete set, so the
-   * request needs no further lookups. Never calls the API: a cold cache,
-   * or an incomplete or legacy cached value, leaves `quotaData` null and
-   * the load to getQuotaData() on first use.
+   * Takes the stored quota when it is fresh (the CACHE_NAME transient
+   * exists) and holds a complete set, so the request needs no further
+   * lookups. Never calls the API: an expired trigger, or an incomplete or
+   * legacy stored value, leaves `quotaData` null and the load to
+   * getQuotaData() on first use.
    */
   public function __construct()
   {
     $cache = new CacheController();
-    $cacheData = $cache->getItem(self::CACHE_NAME);
+    $trigger = $cache->getItem(self::CACHE_NAME);
+    $storedData = get_option(self::OPTION_NAME, false);
 
-    if ($cacheData->exists() && $this->isCompleteQuotaData($cacheData->getValue())) {
-      $this->quotaData = $cacheData->getValue();
+    if ($trigger->exists() && $this->isCompleteQuotaData($storedData)) {
+      $this->quotaData = $storedData;
       $this->did_quota_load = true;
     }
   }
@@ -110,10 +133,9 @@ class QuotaController
   {
     $settings = \wpSPIO()->settings();
 
-    if (false === $this->did_quota_load && is_null($this->quotaData) )
-    {
-       $this->did_quota_load = true;  // this is preventing a loop, be aware!
-       $this->getQuotaData(); 
+    if (false === $this->did_quota_load && is_null($this->quotaData)) {
+      $this->did_quota_load = true;  // this is preventing a loop, be aware!
+      $this->getQuotaData();
     }
 
 
@@ -124,48 +146,66 @@ class QuotaController
   }
 
   /**
-   * Retrieves QuotaData object from memory, cache or remote source
+   * Retrieves QuotaData object from memory, the stored option or remote source
    *
    * The result is kept in `quotaData` for the rest of the request.
-   * A successful answer is cached for an hour; a failed one, or one for an
-   * account without quota, for five minutes.
+   * The quota itself lives in the OPTION_NAME option; the CACHE_NAME
+   * transient only says when it is due for a refresh. A successful answer
+   * stays fresh for an hour; a failed one, or one for an account without
+   * quota, for five minutes.
+   *
+   * Before asking the API the trigger is set for a minute, so requests
+   * that arrive while this one waits for the API answer with the stored
+   * quota instead of starting a check of their own. When nothing complete
+   * is stored yet (first check, or legacy data) there is nothing to answer
+   * with, so such a request asks the API itself.
+   *
+   * When the API gave no real answer (`Connectivity` set by
+   * getRemoteQuota(): transport error, non-200, unreadable body) the stored
+   * quota is kept and used, and the check is retried after five minutes.
+   * A real refusal by the API (Status Code other than 2) replaces it.
+   * Without a complete stored quota the failure itself is stored.
    *
    * The remote result is kept in `quotaData` before hasQuota() is asked
-   * for the cache lifetime, so hasQuota() answers from the flag that
+   * for the refresh time, so hasQuota() answers from the flag that
    * getRemoteQuota() just set instead of starting a second remote check.
-   * @todo Nothing marks a remote check as running: the cache is written
-   *       only after getRemoteQuota() returns, so every request that
-   *       arrives while one is waiting for the API starts a check of its
-   *       own. Suggested fix: take a short lock (a transient, or
-   *       wp_cache_add()) before the remote call and let the other
-   *       requests use the previous or default data.
    *
    * @return array The quotadata array (remote format)
    */
   private function getQuotaData()
   {
-    if (! is_null($this->quotaData))
-    {
-      $this->did_quota_load = true; 
+    if (! is_null($this->quotaData)) {
+      $this->did_quota_load = true;
       return $this->quotaData;
     }
 
     $cache = new CacheController();
-    $cacheData = $cache->getItem(self::CACHE_NAME);
+    $trigger = $cache->getItem(self::CACHE_NAME);
+    $quotaData = get_option(self::OPTION_NAME, false);
 
-    if (! $cacheData->exists()) {
+    if (false === $trigger->exists() || false === $this->isCompleteQuotaData($quotaData)) {
+      // Taken right before the remote call: other requests use the stored quota meanwhile.
+      $cache->storeItem(self::CACHE_NAME, time(), MINUTE_IN_SECONDS);
+
+      $storedData = $quotaData;
       $quotaData = $this->getRemoteQuota();
       $this->quotaData = $quotaData;
       $this->did_quota_load = true;
-      
+
       if (false === $this->hasQuota() || false === $quotaData['GetSuccess'])
         $timeout = 5 * MINUTE_IN_SECONDS;
       else {
         $timeout = HOUR_IN_SECONDS;
       }
-      $cache->storeItem(self::CACHE_NAME, $quotaData, $timeout);
-    } else {
-      $quotaData = $cacheData->getValue();
+
+      // No real answer from the API: keep answering with the stored quota, retry after the timeout.
+      if (isset($quotaData['Connectivity']) && true === $quotaData['Connectivity'] && $this->isCompleteQuotaData($storedData)) {
+        $quotaData = $storedData;
+      } else {
+        update_option(self::OPTION_NAME, $quotaData, false);
+      }
+
+      $cache->storeItem(self::CACHE_NAME, time(), $timeout);
     }
 
     $this->quotaData = $quotaData;
@@ -262,7 +302,8 @@ class QuotaController
 
   /**
    * Force to get quotadata from API, even if cache is still active ( use very sparingly )
-   * Does not actively fetches it, but invalidates cache, so next call will trigger a remote call
+   * Does not actively fetches it, but removes the refresh trigger, so next call will trigger a remote call.
+   * The stored quota is kept: other requests answer with it while that call runs.
    * @return void
    */
   public function forceCheckRemoteQuota()
@@ -275,6 +316,12 @@ class QuotaController
 
   /**
    * Validate account key in the API via quota check
+   *
+   * Always asks the API: it does not look at, or take, the refresh lock of
+   * getQuotaData(), so a quota refresh running in another request never
+   * fails a key validation. The answer is not stored; removing the trigger
+   * makes the next getQuotaData() fetch the quota of the new key.
+   *
    * @param  string $key               User account key
    * @return array      Quotadata array (remote format) with validated key
    */
@@ -318,17 +365,22 @@ class QuotaController
    *
    * POSTs to /v2/api-status.php over the protocol from
    * EnvironmentModel::getRequestProtocol() — the `shortpixel/env/httpProto`
-   * filter, 'https' by default. Two fallbacks on transport failure:
-   * the protocol is flipped (https↔http) for a retry — for this request
-   * only, nothing is persisted — then a final wp_remote_get with
-   * the arguments moved into the query string.
+   * filter, 'https' by default. That single attempt is all, unless the
+   * `shortpixel/quota/remote_fallbacks` filter returns true (default
+   * false): then two fallbacks run on transport failure — the protocol is
+   * flipped (https↔http) for a retry, for this request only, nothing is
+   * persisted — then a final wp_remote_get with the arguments moved into
+   * the query string. The fallbacks are kept for the rare host that needs
+   * them and are candidates for removal.
    *
    * Every failure mode — WP_Error, non-200, unparseable body, or a Status
    * Code other than 2 — returns $defaultData: APIKeyValid/GetSuccess false
-   * with all numeric fields zeroed, so a connectivity blip can never render
-   * as stale credits. An API-supplied Status message replaces the generic
-   * connectivity text when there is one; after a transport failure the
-   * message of the last WP_Error is appended to it as debug info.
+   * with all numeric fields zeroed. The first three also set
+   * `Connectivity` to true: the API gave no real answer, so
+   * getQuotaData() keeps the quota it has instead of storing the zeros.
+   * An API-supplied Status message replaces the generic connectivity text
+   * when there is one; after a transport failure the message of the last
+   * WP_Error is appended to it as debug info.
    *
    * Response normalisation: each field in $numericResults is coerced with
    * `(int) max($value, 0)` (missing → 0), APICallsRemaining is recomputed
@@ -337,16 +389,18 @@ class QuotaController
    * message on. Side effect: sets or resets the quota-exceeded state (and its
    * admin notices) based on the computed remaining credits.
    *
-   * Callers reach this only through getQuotaData()'s cache miss; it is never
-   * called directly on a warm cache.
+   * Callers reach this through getQuotaData() when a refresh is due (which
+   * handles the lock and storage), or through remoteValidateKey(), which
+   * bypasses both. This function itself never locks or stores.
    *
-   * @todo Against an API that does not answer, one call makes the three
-   *       attempts in a row with a 10 second timeout each: up to half a
-   *       minute for one request. Suggested fix: a timeout of a few
-   *       seconds, or a single attempt.
-   * @todo The fallback attempts send the API key over plain http when the
-   *       https attempt fails, the last one in the query string. Suggested
-   *       fix: keep the fallbacks on https.
+   * @todo With the fallbacks enabled, a call against an API that does not
+   *       answer makes three attempts in a row with a 10 second timeout
+   *       each: up to half a minute for one request. Suggested fix: a
+   *       timeout of a few seconds.
+   * @todo With the fallbacks enabled, they send the API key over plain
+   *       http when the https attempt fails, the last one in the query
+   *       string. Suggested fix: keep the fallbacks on https, or remove
+   *       them.
    *
    * @param  string $apiKey                 User account key
    * @param  boolean $validate               Api should also validate key or not
@@ -373,7 +427,7 @@ class QuotaController
       'CaptionsCallsRemaining'
     ];
 
-   $httpProto = \wpSPIO()->env()->getRequestProtocol();
+    $httpProto = \wpSPIO()->env()->getRequestProtocol();
 
     $requestURL = $httpProto . '://' . SHORTPIXEL_API . '/v2/api-status.php';
 
@@ -416,8 +470,18 @@ class QuotaController
 
     $response = wp_remote_post($requestURL, $args);
 
+    /**
+     * Whether the quota check may retry over the other protocol, and then
+     * as a GET request, when the first attempt fails at transport level.
+     * Off by default: a plain https POST works almost everywhere.
+     *
+     * @param bool $useFallbacks Default false.
+     * @param bool $validate     Whether this check also validates a new key.
+     */
+    $useFallbacks = (bool) apply_filters('shortpixel/quota/remote_fallbacks', false, $validate);
+
     //some hosting providers won't allow https:// POST connections so we try http:// as well
-    if (is_wp_error($response)) {
+    if (true === $useFallbacks && is_wp_error($response)) {
 
       $requestURL = $httpProto == 'https' ?
         str_replace('https://', 'http://', $requestURL) :
@@ -436,7 +500,7 @@ class QuotaController
       }
     }
     //Second fallback to HTTP get
-    if (is_wp_error($response)) {
+    if (true === $useFallbacks && is_wp_error($response)) {
       $args['body'] = null;
       $requestURL .= $argsStr;
       $response = wp_remote_get($requestURL, $args);
@@ -457,12 +521,14 @@ class QuotaController
 
     if (is_object($response) && get_class($response) == 'WP_Error') {
 
-        $errstr = $response->get_error_message();
-        $defaultData['Message'] .= "<BR>Debug info: <i>$errstr</i>";
-        return $defaultData;
+      $errstr = $response->get_error_message();
+      $defaultData['Message'] .= "<BR>Debug info: <i>$errstr</i>";
+      $defaultData['Connectivity'] = true;
+      return $defaultData;
     }
 
     if ($response['response']['code'] != 200) {
+      $defaultData['Connectivity'] = true;
       return $defaultData;
     }
 
@@ -470,6 +536,7 @@ class QuotaController
     $data = json_decode($data);
 
     if (! is_object($data) || ! property_exists($data, 'Status') || empty($data)) {
+      $defaultData['Connectivity'] = true;
       return $defaultData;
     }
 

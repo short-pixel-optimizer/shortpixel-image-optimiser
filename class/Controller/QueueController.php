@@ -1073,7 +1073,7 @@ class QueueController
         if (is_object($webp) && $webp->exists())
           $webp->delete();
 
-          $avif = $imageObj->getAvif('avif');
+          $avif = $imageObj->getAvif();
           if (is_object($avif) && $avif->exists())
             $avif->delete();
 

@@ -67,6 +67,32 @@ trait SPIO_IntegrationHelpers {
 		$settings->autoMediaLibrary   = 1;
 		$settings->redirectedSettings = 1;
 
+		// A fresh stored quota, as the mock API answers it, so loading the
+		// quota makes no api-status.php request. Tests about the quota check
+		// itself clear the option and the refresh trigger.
+		update_option(
+			QuotaController::OPTION_NAME,
+			array(
+				'APIKeyValid'            => true,
+				'GetSuccess'             => true,
+				'Unlimited'              => false,
+				'AIUnlimited'            => false,
+				'APILastRenewalDate'     => gmdate( 'Y-m-d', time() - 5 * DAY_IN_SECONDS ),
+				'DomainCheck'            => 'Accessible',
+				'APICallsMade'           => 100,
+				'APICallsQuota'          => 10000,
+				'APICallsMadeOnTime'     => 0,
+				'APICallsQuotaOneTime'   => 0,
+				'APICallsMadeOneTime'    => 0,
+				'CaptionsCallsMade'      => 5,
+				'CaptionsCallsQuota'     => 1000,
+				'CaptionsCallsRemaining' => 995,
+				'APICallsRemaining'      => 9900,
+			),
+			false
+		);
+		set_transient( QuotaController::CACHE_NAME, time(), HOUR_IN_SECONDS );
+
 		// The settings baseline above must be visible to ApiKeyController /
 		// QuotaController, which cache state at construction — drop them
 		// AFTER writing settings so their next getInstance() reloads.
@@ -237,6 +263,14 @@ trait SPIO_IntegrationHelpers {
 				$prop->setValue( null, null );
 			}
 		}
+
+		// CacheController keeps every cache item it loaded in a static for the
+		// request; a test must read the transients of its own DB state, not
+		// the items an earlier test left behind.
+		$ref  = new ReflectionClass( \ShortPixel\Controller\CacheController::class );
+		$prop = $ref->getProperty( 'cached_items' );
+		$prop->setAccessible( true );
+		$prop->setValue( null, array() );
 
 		// OtherMediaController caches the folders-table existence and custom-
 		// image counts in statics; stale values hide folders/images created

@@ -6,12 +6,16 @@
  *   - getInstance() singleton contract.
  *   - hasQuota() — reads the quotaExceeded setting flag and returns the
  *     correct boolean without touching the remote API.
- *   - getQuota() — data-shaping of a seeded transient: monthly, onetime, ai,
- *     and total sub-objects are correctly computed.
+ *   - getQuota() — data-shaping of a seeded stored quota: monthly, onetime,
+ *     ai, and total sub-objects are correctly computed.
  *   - getAvailableQuota() — returns the correct combined remaining value
- *     derived from a seeded transient.
- *   - forceCheckRemoteQuota() — deletes the transient and resets the
- *     in-memory quotaData property so the next call goes remote.
+ *     derived from a seeded stored quota.
+ *   - forceCheckRemoteQuota() — deletes the refresh trigger (keeping the
+ *     stored quota) and resets the in-memory quotaData property so the next
+ *     call goes remote.
+ *
+ * The quota is stored in the `spio_quota_data` option; the `quotaData`
+ * transient only marks it as fresh. "Seeded" below means both are set.
  *
  * Also covered:
  *   - AIUnlimited shaping in getQuota() and its PlanType derivation in
@@ -26,15 +30,16 @@
  *
  * Out of scope (and why):
  *   - getRemoteQuota()'s transport fallbacks (https→http retry, wp_remote_get
- *     second fallback): reachable only by simulating WP_Error responses, which
- *     the intercept above deliberately does not do.
+ *     second fallback, behind the `shortpixel/quota/remote_fallbacks`
+ *     filter): covered in tests/Integration/test-QuotaOutage.php.
  *     The guard `! is_object($data) || ! property_exists($data,'Status') || empty($data)`
  *     keeps a body of '{}' (empty object) or non-object JSON from reaching $data->Status->Code.
  *   - remoteValidateKey() — also makes live remote calls; skipped.
  *   - setQuotaExceeded() / resetQuotaExceeded() — call AdminNoticesController
  *     which requires full admin-notices infrastructure; skipped.
- *   - getQuota() / getAvailableQuota() without a pre-seeded transient — the
- *     cache miss path triggers getRemoteQuota() (network); skipped.
+ *   - getQuota() / getAvailableQuota() without a pre-seeded quota — that
+ *     path triggers getRemoteQuota(); covered in
+ *     tests/Integration/test-QuotaOutage.php.
  *
  * @package Shortpixel_Image_Optimiser
  */
@@ -44,10 +49,13 @@ use ShortPixel\Controller\CacheController;
 
 class QuotaControllerTest extends WP_UnitTestCase {
 
-	/** Transient key used by CacheController for quota data.
+	/** Transient that marks the stored quota as fresh (the refresh trigger).
 	 *  CacheModel stores the value under the literal name passed to its constructor,
 	 *  which is QuotaController::CACHE_NAME = 'quotaData'. */
 	const CACHE_TRANSIENT = 'quotaData';
+
+	/** Option that holds the quota itself: QuotaController::OPTION_NAME. */
+	const QUOTA_OPTION = 'spio_quota_data';
 
 	/** WordPress settings option name used by SettingsModel. */
 	const SETTINGS_OPTION = 'spio_settings';
@@ -58,10 +66,12 @@ class QuotaControllerTest extends WP_UnitTestCase {
 		$this->resetSettingsSingleton();
 		$this->clearCacheRegistry();
 		delete_transient( self::CACHE_TRANSIENT );
+		delete_option( self::QUOTA_OPTION );
 	}
 
 	public function tear_down() {
 		delete_transient( self::CACHE_TRANSIENT );
+		delete_option( self::QUOTA_OPTION );
 		$this->clearCacheRegistry();
 		$this->resetSingleton();
 		$this->resetSettingsSingleton();
@@ -121,10 +131,10 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	/**
 	 * Build a minimal quota-data array that matches the remote API response format
-	 * and seed it into the transient so getQuotaData() returns it without a
-	 * remote call.
+	 * and store it as a fresh quota (option + refresh trigger) so getQuotaData()
+	 * returns it without a remote call.
 	 */
-	private function seedQuotaTransient( array $overrides = array() ): array {
+	private function seedStoredQuota( array $overrides = array() ): array {
 		$defaults = array(
 			'APIKeyValid'             => true,
 			'GetSuccess'              => true,
@@ -145,8 +155,9 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 		$data = array_merge( $defaults, $overrides );
 
-		// Seed via set_transient directly — bypasses remote call entirely.
-		set_transient( self::CACHE_TRANSIENT, $data, HOUR_IN_SECONDS );
+		// Seed the option and the trigger directly — bypasses remote call entirely.
+		update_option( self::QUOTA_OPTION, $data, false );
+		set_transient( self::CACHE_TRANSIENT, time(), HOUR_IN_SECONDS );
 
 		return $data;
 	}
@@ -197,7 +208,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_getQuota_returns_an_object_with_monthly_onetime_ai_and_total() {
-		$this->seedQuotaTransient();
+		$this->seedStoredQuota();
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -210,7 +221,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_monthly_total_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'APICallsQuota' => 2000 ) );
+		$this->seedStoredQuota( array( 'APICallsQuota' => 2000 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -219,7 +230,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_monthly_consumed_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'APICallsMade' => 300 ) );
+		$this->seedStoredQuota( array( 'APICallsMade' => 300 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -228,7 +239,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_monthly_remaining_is_quota_minus_consumed() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota' => 1000,
 			'APICallsMade'  => 250,
 		) );
@@ -241,7 +252,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	public function test_getQuota_monthly_remaining_is_zero_when_consumed_exceeds_quota() {
 		// max(..., 0) must clamp to 0 when calls-made > quota.
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota' => 100,
 			'APICallsMade'  => 500,
 		) );
@@ -253,7 +264,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_onetime_total_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'APICallsQuotaOneTime' => 400 ) );
+		$this->seedStoredQuota( array( 'APICallsQuotaOneTime' => 400 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -262,7 +273,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_onetime_remaining_is_quota_minus_consumed() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuotaOneTime'  => 500,
 			'APICallsMadeOneTime'   => 150,
 		) );
@@ -274,7 +285,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_ai_total_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'CaptionsCallsQuota' => 75 ) );
+		$this->seedStoredQuota( array( 'CaptionsCallsQuota' => 75 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -283,7 +294,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_ai_remaining_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'CaptionsCallsRemaining' => 33 ) );
+		$this->seedStoredQuota( array( 'CaptionsCallsRemaining' => 33 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -292,7 +303,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_total_remaining_is_sum_of_monthly_and_onetime_remaining() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota'        => 1000,
 			'APICallsMade'         => 200,   // monthly remaining = 800
 			'APICallsQuotaOneTime' => 500,
@@ -306,7 +317,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_total_total_is_sum_of_monthly_and_onetime_totals() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota'        => 1000,
 			'APICallsQuotaOneTime' => 500,
 		) );
@@ -318,7 +329,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_total_consumed_is_sum_of_monthly_and_onetime_consumed() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsMade'        => 200,
 			'APICallsMadeOneTime' => 100,
 		) );
@@ -330,7 +341,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_unlimited_flag_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'Unlimited' => true ) );
+		$this->seedStoredQuota( array( 'Unlimited' => true ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -339,7 +350,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_monthly_text_contains_the_quota_number() {
-		$this->seedQuotaTransient( array( 'APICallsQuota' => 1234 ) );
+		$this->seedStoredQuota( array( 'APICallsQuota' => 1234 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -349,7 +360,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_renew_days_is_a_positive_integer() {
-		$this->seedQuotaTransient();
+		$this->seedStoredQuota();
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -363,7 +374,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	public function test_getAvailableQuota_returns_the_total_remaining_credits() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota'        => 1000,
 			'APICallsMade'         => 400,   // monthly remaining = 600
 			'APICallsQuotaOneTime' => 200,
@@ -377,7 +388,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getAvailableQuota_returns_zero_when_both_quotas_are_exhausted() {
-		$this->seedQuotaTransient( array(
+		$this->seedStoredQuota( array(
 			'APICallsQuota'        => 100,
 			'APICallsMade'         => 200,   // clamped to 0
 			'APICallsQuotaOneTime' => 50,
@@ -396,14 +407,15 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	// forceCheckRemoteQuota — cache invalidation
 	// -------------------------------------------------------------------------
 
-	public function test_forceCheckRemoteQuota_deletes_the_quota_transient() {
-		$this->seedQuotaTransient();
-		$this->assertNotFalse( get_transient( self::CACHE_TRANSIENT ), 'precondition: transient must exist' );
+	public function test_forceCheckRemoteQuota_deletes_the_refresh_trigger_and_keeps_the_stored_quota() {
+		$seeded = $this->seedStoredQuota();
+		$this->assertNotFalse( get_transient( self::CACHE_TRANSIENT ), 'precondition: trigger must exist' );
 
 		$ctrl = $this->freshController();
 		$ctrl->forceCheckRemoteQuota();
 
-		$this->assertFalse( get_transient( self::CACHE_TRANSIENT ), 'transient should be deleted after forceCheckRemoteQuota' );
+		$this->assertFalse( get_transient( self::CACHE_TRANSIENT ), 'trigger should be deleted after forceCheckRemoteQuota' );
+		$this->assertSame( $seeded, get_option( self::QUOTA_OPTION ), 'the stored quota stays, so other requests can answer with it during the refresh' );
 	}
 
 	public function test_forceCheckRemoteQuota_resets_in_memory_quotaData_to_null() {
@@ -436,7 +448,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	 * and the PlanType derivation in getRemoteQuota() that feeds it.
 	 */
 	public function test_getQuota_aiunlimited_is_true_when_the_account_has_an_unlimited_ai_plan() {
-		$this->seedQuotaTransient( array( 'AIUnlimited' => true ) );
+		$this->seedStoredQuota( array( 'AIUnlimited' => true ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -446,9 +458,9 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	public function test_getQuota_aiunlimited_defaults_to_false_when_the_key_is_absent() {
 		// Legacy cached quota data predates the AIUnlimited key entirely.
-		$data = $this->seedQuotaTransient();
+		$data = $this->seedStoredQuota();
 		unset( $data['AIUnlimited'] );
-		set_transient( self::CACHE_TRANSIENT, $data, HOUR_IN_SECONDS );
+		update_option( self::QUOTA_OPTION, $data, false );
 		$this->clearCacheRegistry();
 
 		$ctrl  = $this->freshController();
@@ -461,7 +473,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuota_ai_consumed_matches_seeded_value() {
-		$this->seedQuotaTransient( array( 'CaptionsCallsMade' => 17 ) );
+		$this->seedStoredQuota( array( 'CaptionsCallsMade' => 17 ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
@@ -595,42 +607,103 @@ class QuotaControllerTest extends WP_UnitTestCase {
 		$this->assertSame( 'Invalid API key', $data['Message'], 'The API\'s own status message replaces the generic connectivity text.' );
 	}
 
+	/**
+	 * `Connectivity` tells getQuotaData() the API gave no real answer, so it
+	 * keeps the stored quota. A refusal by the API is a real answer and must
+	 * not carry it, or a wrong key would keep showing the old credits.
+	 */
+	public function test_getRemoteQuota_marks_a_non_200_response_as_a_connectivity_failure() {
+		$this->interceptRemoteQuota( array(), 503 );
+
+		$data = $this->callGetRemoteQuota();
+
+		$this->assertFalse( $data['GetSuccess'], 'Sentinel: the failure path was taken.' );
+		$this->assertTrue( $data['Connectivity'] );
+	}
+
+	public function test_getRemoteQuota_marks_an_unreadable_body_as_a_connectivity_failure() {
+		add_filter(
+			'pre_http_request',
+			function () {
+				return array(
+					'response' => array( 'code' => 200, 'message' => 'OK' ),
+					'body'     => '<html>maintenance</html>',
+				);
+			}
+		);
+
+		$data = $this->callGetRemoteQuota();
+
+		$this->assertFalse( $data['GetSuccess'], 'Sentinel: the failure path was taken.' );
+		$this->assertTrue( $data['Connectivity'] );
+	}
+
+	public function test_getRemoteQuota_marks_a_transport_error_as_a_connectivity_failure() {
+		add_filter(
+			'pre_http_request',
+			function () {
+				return new \WP_Error( 'http_request_failed', 'cURL error 28: Connection timed out' );
+			}
+		);
+
+		$data = $this->callGetRemoteQuota();
+
+		$this->assertFalse( $data['GetSuccess'], 'Sentinel: the failure path was taken.' );
+		$this->assertTrue( $data['Connectivity'] );
+	}
+
+	public function test_getRemoteQuota_does_not_mark_a_refusal_by_the_api_as_a_connectivity_failure() {
+		$this->interceptRemoteQuota(
+			array( 'Status' => array( 'Code' => -1, 'Message' => 'Invalid API key' ) )
+		);
+
+		$data = $this->callGetRemoteQuota();
+
+		$this->assertFalse( $data['GetSuccess'], 'Sentinel: the failure path was taken.' );
+		$this->assertArrayNotHasKey( 'Connectivity', $data );
+	}
+
+	public function test_getRemoteQuota_does_not_mark_a_success_as_a_connectivity_failure() {
+		$this->interceptRemoteQuota();
+
+		$data = $this->callGetRemoteQuota();
+
+		$this->assertTrue( $data['GetSuccess'], 'Sentinel: the success path was taken.' );
+		$this->assertArrayNotHasKey( 'Connectivity', $data );
+	}
+
 	// -------------------------------------------------------------------------
-	// The legacy non-numeric provision actually self-heals
+	// A legacy non-numeric stored quota self-heals
 	// -------------------------------------------------------------------------
 
 	/**
-	 * QuotaController::getQuota() guards against quota data cached before the
-	 * numeric normalisation landed:
+	 * Quota data stored before the numeric normalisation landed holds
+	 * formatted strings where ints are now expected. getQuotaData() treats a
+	 * stored quota that fails isCompleteQuotaData() as due and refreshes it
+	 * from the API; getQuota() keeps its own non-numeric guard behind that.
 	 *
-	 *     if (isset($quotaData['APICallsQuota']) && false === is_numeric(...)) {
-	 *         $this->forceCheckRemoteQuota();
-	 *         $quotaData = $this->getQuotaData();
-	 *     }
-	 *
-	 * If the refreshed array is not assigned back to $quotaData (e.g. a
-	 * misspelled variable), execution continues with the stale NON-NUMERIC
-	 * value and hits `number_format($quotaData['APICallsQuota'])` → TypeError
-	 * on PHP 8 ("number_format(): Argument #1 ($num) must be of type
-	 * int|float, string given"). The sentinel below proves the guard still
-	 * fires, so the test cannot silently pass by never entering the branch.
+	 * If such a value reached getQuota() unrefreshed, it would hit
+	 * `number_format($quotaData['APICallsQuota'])` → TypeError on PHP 8
+	 * ("number_format(): Argument #1 ($num) must be of type int|float,
+	 * string given"). The sentinel below proves the refresh really ran, so
+	 * the test cannot silently pass by never asking the API.
 	 */
 	public function test_getQuota_refreshes_legacy_non_numeric_quota_from_the_api() {
 		$state = $this->interceptRemoteQuota( array( 'APICallsQuota' => 7777 ) );
 
-		// Legacy cached shape: a formatted string where an int is now expected.
-		$this->seedQuotaTransient( array( 'APICallsQuota' => '1,000' ) );
+		// Legacy stored shape: a formatted string where an int is now expected.
+		$this->seedStoredQuota( array( 'APICallsQuota' => '1,000' ) );
 
 		$ctrl  = $this->freshController();
 		$quota = $ctrl->getQuota();
 
-		// SENTINEL: the provision really fired — the cache was invalidated and
-		// the remote refresh was actually fetched. Without this the test would
-		// still pass if the guard stopped triggering altogether.
+		// SENTINEL: the refresh really ran — the remote quota was actually
+		// fetched. Without this the test would still pass if the stale value
+		// stopped being detected altogether.
 		$this->assertSame(
 			1,
 			$state->calls,
-			'Sentinel: the non-numeric guard must have triggered exactly one remote refresh.'
+			'Sentinel: the non-numeric stored quota must have triggered exactly one remote refresh.'
 		);
 
 		$this->assertSame(
@@ -650,7 +723,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	public function test_constructor_takes_a_complete_cached_quota_into_memory() {
 		$state  = $this->interceptRemoteQuota();
-		$seeded = $this->seedQuotaTransient();
+		$seeded = $this->seedStoredQuota();
 
 		$ctrl = new QuotaController();
 
@@ -661,8 +734,9 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	public function test_constructor_leaves_quota_unloaded_on_a_cold_cache_without_asking_the_api() {
 		$state = $this->interceptRemoteQuota();
-		// SENTINEL: the cache is cold.
-		$this->assertFalse( get_transient( self::CACHE_TRANSIENT ), 'Sentinel: the quota cache is cold.' );
+		// SENTINEL: nothing is stored and no refresh trigger is set.
+		$this->assertFalse( get_option( self::QUOTA_OPTION ), 'Sentinel: no quota is stored.' );
+		$this->assertFalse( get_transient( self::CACHE_TRANSIENT ), 'Sentinel: no refresh trigger is set.' );
 
 		$ctrl = new QuotaController();
 
@@ -672,9 +746,9 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_constructor_ignores_a_cached_quota_with_a_missing_field() {
-		$data = $this->seedQuotaTransient();
+		$data = $this->seedStoredQuota();
 		unset( $data['CaptionsCallsRemaining'] );
-		set_transient( self::CACHE_TRANSIENT, $data, HOUR_IN_SECONDS );
+		update_option( self::QUOTA_OPTION, $data, false );
 
 		$ctrl = new QuotaController();
 
@@ -683,7 +757,7 @@ class QuotaControllerTest extends WP_UnitTestCase {
 
 	/** A legacy non-numeric value stays out of memory, so getQuota() still refreshes it. */
 	public function test_constructor_ignores_a_cached_quota_with_a_non_numeric_field() {
-		$this->seedQuotaTransient( array( 'APICallsQuota' => '1,000' ) );
+		$this->seedStoredQuota( array( 'APICallsQuota' => '1,000' ) );
 
 		$ctrl = new QuotaController();
 
@@ -691,14 +765,14 @@ class QuotaControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_getQuotaData_keeps_the_loaded_quota_in_memory() {
-		$seeded = $this->seedQuotaTransient();
+		$seeded = $this->seedStoredQuota();
 		$ctrl   = $this->freshController();
 
 		$ctrl->getQuota();
 		$this->assertSame( $seeded, $this->getProtected( $ctrl, 'quotaData' ) );
 
-		// Later calls answer from memory: a changed transient is not re-read.
-		set_transient( self::CACHE_TRANSIENT, $this->seedQuotaTransient( array( 'APICallsQuota' => 1 ) ), HOUR_IN_SECONDS );
+		// Later calls answer from memory: a changed stored quota is not re-read.
+		$this->seedStoredQuota( array( 'APICallsQuota' => 1 ) );
 		$this->clearCacheRegistry();
 		$this->assertSame( 1000, $ctrl->getQuota()->monthly->total );
 	}

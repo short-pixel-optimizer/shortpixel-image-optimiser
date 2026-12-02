@@ -13,6 +13,11 @@
  *     pre-5.0 'ShortPixel' block stored inside _wp_attachment_metadata
  *     into shortpixel_postmeta rows when an image without a DB record is
  *     loaded. Triggered automatically from loadMeta()'s no-metadata branch.
+ *  4. Quota: before the quota moved to the `spio_quota_data` option it was
+ *     cached as an array in the `quotaData` transient, which is now only the
+ *     refresh trigger. Nothing converts it: right after the update the
+ *     option is missing, so the first load asks the API once. That load
+ *     must not raise PHP notices, warnings or deprecations.
  *
  * loadMeta() reloads the freshly saved DB meta after a successful
  * checkLegacy(), and checkLegacy() populates $this->thumbnails via
@@ -27,6 +32,7 @@
  */
 
 use ShortPixel\Controller\ApiKeyController;
+use ShortPixel\Controller\QuotaController;
 use ShortPixel\Model\Image\ImageModel;
 
 class LegacyMigrationTest extends SPIO_IntegrationTestCase {
@@ -308,5 +314,189 @@ class LegacyMigrationTest extends SPIO_IntegrationTestCase {
 			$image->isOptimized(),
 			'The main file has no backup and must NOT be marked optimized by the self-heal.'
 		);
+	}
+	// -------------------------------------------------------------------
+	// 4. Quota: `quotaData` transient (old storage) → `spio_quota_data`
+	// -------------------------------------------------------------------
+
+	/** The quota as the old code cached it: a complete, successful answer. */
+	private function legacyQuota( array $overrides = array() ): array {
+		return array_merge(
+			array(
+				'APIKeyValid'            => true,
+				'GetSuccess'             => true,
+				'Unlimited'              => false,
+				'AIUnlimited'            => false,
+				'APILastRenewalDate'     => gmdate( 'Y-m-d', time() - 20 * DAY_IN_SECONDS ),
+				'DomainCheck'            => 'Accessible',
+				'APICallsMade'           => 1,
+				'APICallsQuota'          => 1234,
+				'APICallsMadeOnTime'     => 0,
+				'APICallsQuotaOneTime'   => 0,
+				'APICallsMadeOneTime'    => 0,
+				'CaptionsCallsMade'      => 0,
+				'CaptionsCallsQuota'     => 0,
+				'CaptionsCallsRemaining' => 0,
+				'APICallsRemaining'      => 1233,
+			),
+			$overrides
+		);
+	}
+
+	/**
+	 * The state right after the plugin update: the old code's transient
+	 * still holds a value, the option does not exist yet, and a new request
+	 * starts. The literal 'quotaData' pins the name the old code used.
+	 *
+	 * @param mixed $legacyValue What the old transient holds.
+	 */
+	private function simulateUpdateFromTransientStorage( $legacyValue ): void {
+		delete_option( QuotaController::OPTION_NAME );
+		set_transient( 'quotaData', $legacyValue, HOUR_IN_SECONDS );
+		$this->resetPluginSingletons();
+	}
+
+	/** api-status.php requests the mock API received. */
+	private function quotaRequests(): array {
+		return array_values(
+			array_filter(
+				$this->api->requests,
+				function ( $request ) {
+					return false !== strpos( (string) $request['url'], 'api-status.php' );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Run $callback and return every PHP notice, warning and deprecation it
+	 * raised. PHPUnit 9 turns notices and warnings into exceptions but not
+	 * deprecations (number_format(null) on PHP 8.1+), so they are collected
+	 * here instead, all of them.
+	 *
+	 * @return string[]
+	 */
+	private function phpIssuesDuring( callable $callback ): array {
+		$issues = array();
+		set_error_handler(
+			function ( $errno, $errstr, $errfile, $errline ) use ( &$issues ) {
+				$issues[] = "$errstr ($errfile:$errline)";
+				return true;
+			}
+		);
+		try {
+			$callback();
+		} finally {
+			restore_error_handler();
+		}
+		return $issues;
+	}
+
+	/** Old transient values the update can find, from the plain to the broken. */
+	public function legacyQuotaTransientProvider(): array {
+		return array(
+			'complete successful answer'       => array( $this->legacyQuota() ),
+			'stored connectivity failure'      => array(
+				$this->legacyQuota(
+					array(
+						'APIKeyValid'   => false,
+						'GetSuccess'    => false,
+						'Message'       => 'API Key could not be validated due to a connectivity error.',
+						'DomainCheck'   => 'NOT Accessible',
+						'APICallsQuota' => 0,
+						'APICallsMade'  => 0,
+					)
+				),
+			),
+			'legacy non-numeric field'         => array( $this->legacyQuota( array( 'APICallsQuota' => '1,234' ) ) ),
+			'missing fields (older version)'   => array(
+				array(
+					'APIKeyValid'   => true,
+					'APICallsQuota' => 1234,
+					'APICallsMade'  => 1,
+				),
+			),
+			'emptied hanging transient'        => array( '' ),
+		);
+	}
+
+	/**
+	 * Right after the update the first quota load asks the API once, answers
+	 * with that result, stores it in the option and sets the trigger. Later
+	 * requests use the option. No PHP issue on the way, whatever the old
+	 * transient held.
+	 *
+	 * @dataProvider legacyQuotaTransientProvider
+	 */
+	public function test_update_from_the_transient_storage_refreshes_the_quota_once_without_php_issues( $legacyValue ) {
+		$this->simulateUpdateFromTransientStorage( $legacyValue );
+		// SENTINELS: the pre-update state.
+		$this->assertSame( $legacyValue, get_transient( 'quotaData' ), 'Sentinel: the old transient is there.' );
+		$this->assertFalse( get_option( QuotaController::OPTION_NAME ), 'Sentinel: the option does not exist yet.' );
+
+		$results = array();
+		$issues  = $this->phpIssuesDuring(
+			function () use ( &$results ) {
+				$controller            = QuotaController::getInstance();
+				$results['hasQuota']   = $controller->hasQuota();
+				$results['quota']      = $controller->getQuota();
+				$results['available']  = $controller->getAvailableQuota();
+			}
+		);
+
+		$this->assertSame( array(), $issues, 'The first quota load after the update raises no PHP issue.' );
+		$this->assertCount( 1, $this->quotaRequests(), 'The first load after the update asks the API once.' );
+		$this->assertTrue( $results['hasQuota'] );
+		$this->assertSame( 10000, $results['quota']->monthly->total, 'The answer of the API is used, not the old transient.' );
+		$this->assertSame( 9900, $results['available'] );
+
+		$stored = get_option( QuotaController::OPTION_NAME );
+		$this->assertIsArray( $stored, 'The answer is stored in the option.' );
+		$this->assertSame( 10000, $stored['APICallsQuota'] );
+		$this->assertIsInt( get_transient( 'quotaData' ), 'The old transient is now the refresh trigger.' );
+
+		// The next request uses the option, without asking again.
+		$this->resetPluginSingletons();
+		$issues = $this->phpIssuesDuring(
+			function () use ( &$results ) {
+				$results['next'] = QuotaController::getInstance()->getQuota();
+			}
+		);
+		$this->assertSame( array(), $issues );
+		$this->assertCount( 1, $this->quotaRequests(), 'The next request does not ask the API.' );
+		$this->assertSame( 10000, $results['next']->monthly->total );
+	}
+
+	/**
+	 * When the API cannot be reached right after the update, there is no
+	 * stored quota to keep: the load stores the failure, answers with zeros
+	 * and retries after five minutes — again without a PHP issue.
+	 *
+	 * @dataProvider legacyQuotaTransientProvider
+	 */
+	public function test_update_from_the_transient_storage_with_an_unreachable_api_answers_with_zeros_without_php_issues( $legacyValue ) {
+		$this->simulateUpdateFromTransientStorage( $legacyValue );
+		$this->api->wpErrorMessage = 'cURL error 28: Connection timed out';
+
+		$results = array();
+		$issues  = $this->phpIssuesDuring(
+			function () use ( &$results ) {
+				$controller           = QuotaController::getInstance();
+				$results['hasQuota']  = $controller->hasQuota();
+				$results['quota']     = $controller->getQuota();
+				$results['available'] = $controller->getAvailableQuota();
+			}
+		);
+
+		$this->assertSame( array(), $issues, 'A failed first load after the update raises no PHP issue.' );
+		$this->assertCount( 1, $this->quotaRequests(), 'Sentinel: the API was asked.' );
+		$this->assertTrue( $results['hasQuota'], 'A failed check does not change the quotaExceeded flag.' );
+		$this->assertSame( 0, $results['quota']->monthly->total );
+		$this->assertSame( 0, $results['available'] );
+
+		$stored = get_option( QuotaController::OPTION_NAME );
+		$this->assertFalse( $stored['GetSuccess'], 'The failure is stored: there was no quota to keep.' );
+		$expires = (int) get_option( '_transient_timeout_quotaData' ) - time();
+		$this->assertLessThanOrEqual( 5 * MINUTE_IN_SECONDS, $expires, 'The check is retried after five minutes.' );
 	}
 }

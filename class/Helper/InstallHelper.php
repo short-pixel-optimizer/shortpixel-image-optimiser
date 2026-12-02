@@ -14,6 +14,7 @@ use ShortPixel\Controller\FileSystemController as FileSystemController;
 use ShortPixel\Controller\AdminNoticesController as AdminNoticesController;
 use ShortPixel\Controller\StatsController as StatsController;
 use ShortPixel\Controller\ApiKeyController as ApiKeyController;
+use ShortPixel\Controller\QuotaController as QuotaController;
 use ShortPixel\Notices\NoticeController as Notices;
 use ShortPixel\Helper\UtilHelper as UtilHelper;
 
@@ -147,7 +148,8 @@ class InstallHelper
 		delete_transient('bulk-secret');
 		delete_transient('othermedia_refresh_folder_delay');
 		delete_transient('avif_server_check');
-		delete_transient('quotaData');
+		delete_transient(QuotaController::CACHE_NAME);
+		delete_option(QuotaController::OPTION_NAME);
 	}
 
 	/**
