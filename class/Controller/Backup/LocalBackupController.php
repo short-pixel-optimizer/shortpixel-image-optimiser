@@ -54,6 +54,14 @@ class LocalBackupController extends BackupController
      * avoids accidental deletion of the boundary month due to directory-based
      * matching; see getPeriodAr()).
      *
+     * @todo DirectoryModel::getSubDirectories() answers false when the backup
+     *       folder of the uploads directory does not exist or cannot be read
+     *       (no backup made yet, folder removed). The result is looped over
+     *       unchecked, which raises "foreach() argument must be of type
+     *       array|object, false given" on every cron run; the same call on a
+     *       year folder is unchecked too. Suggested fix: return when the
+     *       answer is not an array.
+     *
      * @return false|void False when the period setting is invalid; void on completion.
      */
     protected function autoRemoveBackups()
@@ -109,6 +117,13 @@ class LocalBackupController extends BackupController
      * Comparison is done with the PHP `<` operator on strings; this works
      * correctly for zero-padded two-digit month strings ('01'–'12') but
      * would be unreliable for arbitrary strings.
+     *
+     * @todo The month folder is removed with DirectoryModel::delete(), a plain
+     *       rmdir(), which only removes an EMPTY folder. A month that still
+     *       holds backups raises "Directory not empty" on every cron run and
+     *       is never removed; its backups stay until their whole year is
+     *       before the cutoff year. Suggested fix: recursiveDelete(), as for
+     *       the year folders.
      *
      * @param DirectoryModel[] $subdirs Month-level directory objects (names expected to be 'MM').
      * @param string           $month   Zero-padded cutoff month, e.g. '03'.
