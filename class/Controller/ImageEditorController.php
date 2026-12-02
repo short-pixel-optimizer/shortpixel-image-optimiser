@@ -73,6 +73,15 @@ class ImageEditorController
 	 * When a backup exists for the requested size, the backup path is returned so that
 	 * editing starts from the original rather than the compressed version.
 	 *
+	 * @todo For size 'full' the backup file is used without a check. With
+	 *       single-file backup and a `-scaled` image the only backup belongs
+	 *       to the unscaled original: hasBackup() answers true for the main
+	 *       file through that fallback, getBackupFile() answers false, and
+	 *       getFullPath() on false is a fatal error, so the image does not
+	 *       load in the editor. Suggested fix: check is_object() as the
+	 *       thumbnail branch does; for a scaled image offer the backup of
+	 *       the original.
+	 *
 	 * @param string $filepath      The original file path supplied by WordPress.
 	 * @param int    $attachment_id The attachment post ID.
 	 * @param string $size          The requested image size (e.g. 'full', 'thumbnail').
