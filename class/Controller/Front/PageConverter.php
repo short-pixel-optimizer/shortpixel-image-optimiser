@@ -279,6 +279,14 @@ class PageConverter extends \ShortPixel\Controller
    * (no host component) are always kept so that they can be made absolute by
    * checkDomain() in CDNController.
    *
+   * @todo The site domain is searched in the whole URL, not in its host. A
+   *       URL on another host that carries the site domain in its path — a
+   *       URL that is already a CDN URL, such as
+   *       `spcdn.shortpixel.ai/spio/…/www.example.org/…` — is kept as if it
+   *       were a URL of this site, and CDNController wraps it again.
+   *       Suggested fix: compare the host of the URL with the site domain
+   *       (equal, or a subdomain of it).
+   *
    * @param array $replaceBlocks Array of replace-block stdClass objects.
    * @return array Filtered array; keys are not reset.
    */

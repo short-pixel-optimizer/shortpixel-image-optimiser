@@ -90,6 +90,16 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	 * $this->regex_exclusions via the 'shortpixel/front/cdn/regex_exclude' filter
 	 * and sets $this->replace_method via 'shortpixel/front/cdn/replace_method'.
 	 *
+	 * @todo The exclusion of URLs that are already CDN URLs is a literal match
+	 *       of the configured CDN domain, `https://` included, against the URL
+	 *       as it stands in the page. A protocol-relative or `http://` URL, a
+	 *       host in other letter case, a URL with escaped slashes (markup
+	 *       inside a script) and a URL of a previously configured CDN domain
+	 *       are not matched and get a second CDN prefix. Suggested fix:
+	 *       recognise a CDN URL from the cleaned, parsed URL — the CDN host
+	 *       in any scheme and letter case, or a path that starts with the CDN
+	 *       path and argument block (`/spio/ret_…`).
+	 *
 	 * @return void
 	 */
 	protected function init()

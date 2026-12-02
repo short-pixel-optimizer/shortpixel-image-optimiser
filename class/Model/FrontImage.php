@@ -307,6 +307,14 @@ class FrontImage
 	 * array. Also updates `dataTags['sizes']` as a side effect so
 	 * buildSource() can echo the matching attribute name on rebuild.
 	 *
+	 * @todo The srcset is split on every comma, so a URL that contains commas
+	 *       is cut into pieces. For a CDN URL with the old comma separator
+	 *       (`…/ret_img,q_cdnize,to_webp,s_webp/…`) the last piece looks like
+	 *       a relative URL, and CDNController puts a CDN prefix in the middle
+	 *       of the URL: the image is broken. Suggested fix: split as browsers
+	 *       do — a comma ends a candidate only after a descriptor or before
+	 *       whitespace.
+	 *
 	 * @return string[]
 	 */
 	public function getImageData()
