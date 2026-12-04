@@ -98,6 +98,8 @@ class ImageEditorController
 			return $filepath;
 		}
 
+		$optimized_and_backup = false;
+
 		$imagepath = false;
 		$backupModel = $mediaImage->getBackupModel(); 
 		
@@ -108,7 +110,18 @@ class ImageEditorController
 				if ( true === $optimized_and_backup)
 				{
 					$backupFile = $backupModel->getBackupFile($mediaImage); 
-					$imagepath = $backupFile->getFullPath();
+					if (is_object($backupFile))
+					{
+						$imagepath = $backupFile->getFullPath();
+					}
+					else 
+					{
+						$mainBackupFile = $backupModel->getMainBackupFile();
+						if (is_object($mainBackupFile))
+						{
+							$imagepath = $mainBackupFile->getFullPath();
+						}
+					}
 				}
 		}
 		elseif (false !== $mediaImage->getThumbNail($size)) {
