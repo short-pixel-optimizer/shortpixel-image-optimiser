@@ -83,7 +83,8 @@ class ImageEditorBackupTest extends SPIO_IntegrationTestCase {
 	/**
 	 * Pins a known defect: with single-file backup, loading the full size
 	 * of a `-scaled` image into the image editor is a fatal error ("Call
-	 * to a member function getFullPath() on false"). The only backup
+	 * to a member function getFullPath() on false"; PHP 7.4 says "on
+	 * bool"). The only backup
 	 * belongs to the unscaled original, so hasBackup() answers true for
 	 * the scaled main file through that fallback, while getBackupFile()
 	 * answers false because the main file has no backup file of its own;
@@ -110,6 +111,7 @@ class ImageEditorBackupTest extends SPIO_IntegrationTestCase {
 		}
 
 		$this->assertInstanceOf( \Error::class, $thrown, 'Pinned: fixed? The editor gets an existing file and no error is thrown — flip this pin.' );
-		$this->assertStringContainsString( 'getFullPath() on false', $thrown->getMessage(), 'Pinned: the backup file is used without a check.' );
+		// PHP 8 says "on false", PHP 7.4 "on bool".
+		$this->assertMatchesRegularExpression( '/getFullPath\(\) on (false|bool)$/', $thrown->getMessage(), 'Pinned: the backup file is used without a check.' );
 	}
 }

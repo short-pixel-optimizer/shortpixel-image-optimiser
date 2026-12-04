@@ -215,7 +215,8 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 	 * Pins a known defect: when the backup folder of the uploads directory
 	 * does not exist (no backup was made yet, or the folder was removed) or
 	 * cannot be read, the removal raises "foreach() argument must be of type
-	 * array|object, false given" on every cron run.
+	 * array|object, false given" on every cron run (PHP 7.4 words it
+	 * "Invalid argument supplied for foreach()").
 	 * DirectoryModel::getSubDirectories() answers false for such a folder
 	 * and autoRemoveBackups() loops over the answer unchecked.
 	 * @todo See LocalBackupController::autoRemoveBackups(): return when
@@ -235,6 +236,8 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 
 		$errors = $this->runCronRemoval();
 
-		$this->assertCount( 1, preg_grep( '/foreach\(\) argument must be of type array\|object, false given/', $errors ), 'Pinned: fixed? No warning is raised for a missing backup folder — flip this pin.' );
+		// PHP 8 and PHP 7.4 word the same warning differently.
+		$foreach_warning = '/foreach\(\) argument must be of type array\|object, false given|Invalid argument supplied for foreach\(\)/';
+		$this->assertCount( 1, preg_grep( $foreach_warning, $errors ), 'Pinned: fixed? No warning is raised for a missing backup folder — flip this pin.' );
 	}
 }

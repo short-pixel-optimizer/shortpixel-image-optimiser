@@ -400,4 +400,23 @@ if (Log::isManualDebug())
 
 </div>
 
+<?php // Closes the notices table opened above (`.table.notices`), which holds everything up to here: sections of other plugins start outside it. ?>
+</div>
+
+<?php
+/**
+ * Fires at the end of the Debug tab, after the plugin's own debug data.
+ *
+ * Other ShortPixel plugins print their own debug sections here (Enable Media
+ * Replace does). A section brings its own heading and handles its own
+ * actions; the stylesheet rules of this tab (`.env .flex`, `.table`) apply
+ * to it. The tab, and so this action, exists only while debug mode is on.
+ *
+ * @param string $debugTabUrl URL of this Debug tab (with the manual
+ *                            SHORTPIXEL_DEBUG argument when it is in use),
+ *                            for links and redirects that come back here.
+ */
+do_action('shortpixel/settings/debug/sections', remove_query_arg('noheader', $debugUrl));
+?>
+
 </section>
