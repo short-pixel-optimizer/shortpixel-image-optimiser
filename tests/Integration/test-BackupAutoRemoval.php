@@ -26,7 +26,29 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 	/** @var array{0: string, 1: string}|null Backup folder moved away by the test and its temporary place. */
 	private $movedBase = null;
 
+	/** @var string[] Symlinks created by the test, removed in tear_down. */
+	private $createdLinks = array();
+
+	/** @var string Folder below uploads, outside the backups, that symlinks point at. */
+	private $outsideDir = '';
+
 	public function tear_down() {
+		foreach ( $this->createdLinks as $link ) {
+			if ( is_link( $link ) ) {
+				unlink( $link );
+			}
+		}
+		$this->createdLinks = array();
+
+		if ( '' !== $this->outsideDir && is_dir( $this->outsideDir ) ) {
+			foreach ( glob( $this->outsideDir . '/*' ) ?: array() as $file ) {
+				unlink( $file );
+			}
+			rmdir( $this->outsideDir );
+			rmdir( dirname( $this->outsideDir ) );
+		}
+		$this->outsideDir = '';
+
 		if ( is_array( $this->movedBase ) && is_dir( $this->movedBase[1] ) && ! is_dir( $this->movedBase[0] ) ) {
 			rename( $this->movedBase[1], $this->movedBase[0] );
 		}
@@ -179,24 +201,11 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( array(), $this->rmdirWarningsFor( $dir, $errors ), 'No rmdir warning is raised for the empty folder.' );
 	}
 
-	// -------------------------------------------------------------------
-	// Pinned
-	// -------------------------------------------------------------------
-
 	/**
-	 * Pins a known defect: a month folder of the cutoff year that is older
-	 * than the cutoff month and still holds backups is not removed.
-	 * checkRemoveMonth() calls DirectoryModel::delete(), a plain rmdir(),
-	 * which only removes an empty folder; PHP raises "Directory not empty"
-	 * on every cron run and the backups stay until their whole year is
-	 * before the cutoff year. Year folders are removed with
-	 * recursiveDelete().
-	 * @todo See LocalBackupController::checkRemoveMonth(): remove the month
-	 *       folder with its contents (recursiveDelete()).
-	 * When fixed, this test fails; flip it: the folder and its file are
-	 * gone and no warning is raised.
+	 * A month folder of the cutoff year that is older than the cutoff month
+	 * and still holds backups is removed with them, without a PHP warning.
 	 */
-	public function test_month_folder_with_backups_before_the_cutoff_month_is_not_removed_pinned_for_deferred_fix() {
+	public function test_month_folder_with_backups_before_the_cutoff_month_is_removed() {
 		$cutoff = $this->enableAutoRemoval();
 		$dir    = $this->makeBackupFolder( $cutoff['year'], $cutoff['month'] - 1, true );
 
@@ -207,24 +216,17 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 
 		$this->assertDirectoryDoesNotExist( $old_year, 'Sentinel: the removal ran.' );
 
-		$this->assertFileExists( $dir . '/spio-autoremove-backup.jpg', 'Pinned: fixed? The old month folder is removed with its backups — flip this pin.' );
-		$this->assertCount( 1, $this->rmdirWarningsFor( $dir, $errors ), 'Pinned: PHP raises "Directory not empty" for the folder.' );
+		$this->assertDirectoryDoesNotExist( $dir, 'The old month folder is removed with its backups.' );
+		$this->assertSame( array(), $this->rmdirWarningsFor( $dir, $errors ), 'No rmdir warning is raised for the folder.' );
 	}
 
 	/**
-	 * Pins a known defect: when the backup folder of the uploads directory
-	 * does not exist (no backup was made yet, or the folder was removed) or
-	 * cannot be read, the removal raises "foreach() argument must be of type
-	 * array|object, false given" on every cron run (PHP 7.4 words it
-	 * "Invalid argument supplied for foreach()").
-	 * DirectoryModel::getSubDirectories() answers false for such a folder
-	 * and autoRemoveBackups() loops over the answer unchecked.
-	 * @todo See LocalBackupController::autoRemoveBackups(): return when
-	 *       getSubDirectories() does not answer an array (the same call on
-	 *       a year folder is unchecked too).
-	 * When fixed, this test fails; flip it: no warning is raised.
+	 * When the backup folder of the uploads directory does not exist (no
+	 * backup was made yet, or the folder was removed), the removal raises no
+	 * "foreach() argument must be of type array|object, false given"
+	 * warning (PHP 7.4 words it "Invalid argument supplied for foreach()").
 	 */
-	public function test_missing_backup_folder_raises_a_php_warning_pinned_for_deferred_fix() {
+	public function test_missing_backup_folder_raises_no_php_warning() {
 		$this->enableAutoRemoval();
 		$base = $this->backupBase();
 
@@ -238,6 +240,94 @@ class BackupAutoRemovalTest extends SPIO_IntegrationTestCase {
 
 		// PHP 8 and PHP 7.4 word the same warning differently.
 		$foreach_warning = '/foreach\(\) argument must be of type array\|object, false given|Invalid argument supplied for foreach\(\)/';
-		$this->assertCount( 1, preg_grep( $foreach_warning, $errors ), 'Pinned: fixed? No warning is raised for a missing backup folder — flip this pin.' );
+		$this->assertSame( array(), array_values( preg_grep( $foreach_warning, $errors ) ), 'No foreach warning is raised for a missing backup folder.' );
+	}
+
+	// -------------------------------------------------------------------
+	// Never outside the backups
+	// -------------------------------------------------------------------
+
+	/**
+	 * Create a folder below uploads but outside the backups, standing in for
+	 * the originals, with one file in it.
+	 *
+	 * getSubDirectories() answers a symlinked folder under the name of its
+	 * target, so the target carries a year or month name, as the originals
+	 * in uploads/<year>/<month> do: otherwise the walk skips it on its name
+	 * alone and the test proves nothing.
+	 *
+	 * @param string $name Name of the folder, e.g. '2023' or '05'.
+	 * @return string Path of the file.
+	 */
+	private function makeOutsideFile( string $name ): string {
+		$upload           = wp_upload_dir();
+		$this->outsideDir = trailingslashit( $upload['basedir'] ) . 'spio-autoremove-originals/' . $name;
+		$this->assertTrue( wp_mkdir_p( $this->outsideDir ), 'Sentinel: the outside folder can be created.' );
+
+		$file = $this->outsideDir . '/original.jpg';
+		file_put_contents( $file, 'original' );
+		return $file;
+	}
+
+	private function makeLink( string $target, string $link ): void {
+		$this->assertTrue( wp_mkdir_p( dirname( $link ) ), 'Sentinel: the folder of the link can be created.' );
+		$this->assertTrue( symlink( $target, $link ), 'Sentinel: the symlink can be created.' );
+		$this->createdLinks[] = $link;
+	}
+
+	/** A month folder that is a symlink is not followed: the files it points at stay. */
+	public function test_symlinked_month_folder_before_the_cutoff_month_is_not_followed() {
+		$cutoff   = $this->enableAutoRemoval();
+		$original = $this->makeOutsideFile( sprintf( '%02d', $cutoff['month'] - 1 ) );
+		$link     = sprintf( '%s/%04d/%02d', $this->backupBase(), $cutoff['year'], $cutoff['month'] - 1 );
+		$this->createdDirs[] = dirname( $link );
+		$this->makeLink( $this->outsideDir, $link );
+
+		$errors = $this->runCronRemoval();
+
+		$this->assertFileExists( $original, 'The file behind the symlinked month is not removed.' );
+		$this->assertSame( array(), $this->rmdirWarningsFor( $this->outsideDir, $errors ), 'No rmdir is tried on the link target.' );
+	}
+
+	/** A year folder that is a symlink is not followed: the files it points at stay. */
+	public function test_symlinked_year_folder_before_the_cutoff_year_is_not_followed() {
+		$cutoff   = $this->enableAutoRemoval();
+		$original = $this->makeOutsideFile( sprintf( '%04d', $cutoff['year'] - 2 ) );
+		$this->makeLink( $this->outsideDir, sprintf( '%s/%04d', $this->backupBase(), $cutoff['year'] - 2 ) );
+
+		$this->runCronRemoval();
+
+		$this->assertFileExists( $original, 'The file behind the symlinked year is not removed.' );
+	}
+
+	/** A symlink inside an old year folder is removed as a link; the files it points at stay. */
+	public function test_symlink_inside_an_old_year_folder_is_removed_without_following_it() {
+		$cutoff   = $this->enableAutoRemoval();
+		$original = $this->makeOutsideFile( '05' );
+		$dir      = $this->makeBackupFolder( $cutoff['year'] - 2, 5, true );
+		$link     = $dir . '/linked';
+		$this->makeLink( $this->outsideDir, $link );
+
+		$this->runCronRemoval();
+
+		$this->assertFileExists( $original, 'The file behind the symlink is not removed.' );
+		$this->assertFalse( is_link( $link ), 'The symlink itself is removed.' );
+		$this->assertDirectoryDoesNotExist( dirname( $dir ), 'The old year folder is gone.' );
+	}
+
+	/** An old month folder with an unexpected subfolder loses its files, keeps the subfolder, and raises no warning. */
+	public function test_month_folder_with_a_subfolder_keeps_the_subfolder() {
+		$cutoff = $this->enableAutoRemoval();
+		$dir    = $this->makeBackupFolder( $cutoff['year'], $cutoff['month'] - 1, true );
+		$sub    = $dir . '/extra';
+		$this->assertTrue( wp_mkdir_p( $sub ), 'Sentinel: the subfolder can be created.' );
+		file_put_contents( $sub . '/spio-autoremove-backup.jpg', 'backup' );
+		array_unshift( $this->createdDirs, $sub );
+
+		$errors = $this->runCronRemoval();
+
+		$this->assertFileDoesNotExist( $dir . '/spio-autoremove-backup.jpg', 'The files of the month are removed.' );
+		$this->assertFileExists( $sub . '/spio-autoremove-backup.jpg', 'The subfolder is not entered.' );
+		$this->assertSame( array(), $this->rmdirWarningsFor( $dir, $errors ), 'No rmdir is tried on the non-empty month.' );
 	}
 }
