@@ -81,37 +81,58 @@ class ImageEditorBackupTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins a known defect: with single-file backup, loading the full size
-	 * of a `-scaled` image into the image editor is a fatal error ("Call
-	 * to a member function getFullPath() on false"; PHP 7.4 says "on
-	 * bool"). The only backup
-	 * belongs to the unscaled original, so hasBackup() answers true for
-	 * the scaled main file through that fallback, while getBackupFile()
-	 * answers false because the main file has no backup file of its own;
-	 * the 'full' branch uses the answer unchecked. The thumbnail branch
-	 * checks is_object() first.
-	 * @todo See ImageEditorController::getImageForEditor(): check the
-	 *       backup file before using it, as the thumbnail branch does; for
-	 *       a scaled image the backup of the original is the one to offer.
-	 * When fixed, this test fails; flip it: no error is thrown and the
-	 * editor gets an existing file.
+	 * With single-file backup and a `-scaled` image, the only backup
+	 * belongs to the unscaled original: the scaled main file has no backup
+	 * file of its own. For the full size the editor gets the backup of the
+	 * original, and no error is thrown.
 	 */
-	public function test_full_size_of_a_scaled_image_with_single_file_backup_is_a_fatal_error_pinned_for_deferred_fix() {
+	public function test_full_size_of_a_scaled_image_with_single_file_backup_is_the_backup_of_the_original() {
 		$attachment_id = $this->optimizedAttachment( 'fixture-large.jpg', true );
-		$this->assertStringEndsWith( '-scaled.jpg', get_attached_file( $attachment_id ), 'Sentinel: the image is scaled.' );
+		$file          = get_attached_file( $attachment_id );
+		$this->assertStringEndsWith( '-scaled.jpg', $file, 'Sentinel: the image is scaled.' );
 
-		// SENTINEL: a thumbnail of the same image loads without an error.
-		$this->assertSame( get_attached_file( $attachment_id ), $this->imageForEditor( $attachment_id, 'thumbnail' ), 'Sentinel: the thumbnail answers the given path.' );
+		$original = wp_get_original_image_path( $attachment_id );
+		$this->assertNotSame( $file, $original, 'Sentinel: the image has an unscaled original.' );
+
+		// SENTINEL: a thumbnail of the same image answers the given path.
+		$this->assertSame( $file, $this->imageForEditor( $attachment_id, 'thumbnail' ), 'Sentinel: the thumbnail answers the given path.' );
 
 		$thrown = null;
+		$full   = null;
 		try {
-			$this->imageForEditor( $attachment_id, 'full' );
+			$full = $this->imageForEditor( $attachment_id, 'full' );
 		} catch ( \Error $error ) {
 			$thrown = $error;
 		}
 
-		$this->assertInstanceOf( \Error::class, $thrown, 'Pinned: fixed? The editor gets an existing file and no error is thrown — flip this pin.' );
-		// PHP 8 says "on false", PHP 7.4 "on bool".
-		$this->assertMatchesRegularExpression( '/getFullPath\(\) on (false|bool)$/', $thrown->getMessage(), 'Pinned: the backup file is used without a check.' );
+		$this->assertNull( $thrown, 'Loading the full size throws no error.' );
+		$this->assertIsString( $full, 'The editor gets a path.' );
+		$this->assertStringContainsString( 'ShortpixelBackups', $full, 'The full size comes from the backup folder.' );
+		$this->assertSame( basename( $original ), basename( $full ), 'It is the backup of the unscaled original.' );
+		$this->assertFileExists( $full );
+	}
+
+	/**
+	 * With single-file backup and a `-scaled` image whose only backup file
+	 * (that of the unscaled original) is gone from disk, there is nothing
+	 * to offer: the editor gets the path WordPress asked for, as a string,
+	 * for the full size and for a thumbnail.
+	 */
+	public function test_scaled_image_with_single_file_backup_and_a_missing_backup_file_answers_the_given_path() {
+		$attachment_id = $this->optimizedAttachment( 'fixture-large.jpg', true );
+		$file          = get_attached_file( $attachment_id );
+		$this->assertStringEndsWith( '-scaled.jpg', $file, 'Sentinel: the image is scaled.' );
+
+		$backup = $this->imageForEditor( $attachment_id, 'full' );
+		$this->assertIsString( $backup, 'Sentinel: the editor gets a path while the backup exists.' );
+		$this->assertStringContainsString( 'ShortpixelBackups', $backup, 'Sentinel: that path is the backup.' );
+		$this->assertFileExists( $backup, 'Sentinel: the backup is on disk.' );
+
+		unlink( $backup );
+		clearstatcache();
+		$this->resetPluginSingletons();
+
+		$this->assertSame( $file, $this->imageForEditor( $attachment_id, 'full' ), 'The full size answers the given path.' );
+		$this->assertSame( $file, $this->imageForEditor( $attachment_id, 'thumbnail' ), 'The thumbnail answers the given path.' );
 	}
 }
