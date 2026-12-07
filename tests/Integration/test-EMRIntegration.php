@@ -19,6 +19,7 @@
 use ShortPixel\Controller\AdminController;
 use ShortPixel\Controller\QueueController;
 use ShortPixel\Model\Image\ImageModel;
+use ShortPixel\Model\AiDataModel;
 
 class EMRIntegrationTest extends SPIO_IntegrationTestCase {
 
@@ -300,5 +301,181 @@ class EMRIntegrationTest extends SPIO_IntegrationTestCase {
 
 		// Cleanup synthetic PNG.
 		@unlink( $pngDest );
+	}
+
+	// -------------------------------------------------------------------
+	// AI data on replace
+	// -------------------------------------------------------------------
+
+	/** Drop aipostmeta rows and the AiDataModel in-memory model cache. */
+	private function purgeAiData(): void {
+		global $wpdb;
+		$suppress = $wpdb->suppress_errors( true );
+		$wpdb->query( "DELETE FROM `{$wpdb->prefix}shortpixel_aipostmeta`" );
+		$wpdb->suppress_errors( $suppress );
+
+		$ref  = new ReflectionClass( AiDataModel::class );
+		$prop = $ref->getProperty( 'models' );
+		$prop->setAccessible( true );
+		$prop->setValue( null, array() );
+
+		delete_transient( 'spio_ai_jwt_token' );
+	}
+
+	/**
+	 * Upload a fixture, generate AI data for it through the queue and return
+	 * its id. Filename generation stays off: the rename path is out of scope.
+	 */
+	private function attachmentWithAiData( bool $aiPreserve ): int {
+		$this->ensureHooksWired();
+		$this->purgeAiData();
+
+		$settings                     = \wpSPIO()->settings();
+		$settings->aiPreserve         = $aiPreserve ? 1 : 0;
+		$settings->ai_gen_alt         = 1;
+		$settings->ai_gen_caption     = 1;
+		$settings->ai_gen_description = 1;
+		$settings->ai_gen_post_title  = 1;
+		$settings->ai_gen_filename    = 0;
+
+		$id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->purgeQueueTable();
+
+		$imageModel = \wpSPIO()->filesystem()->getImage( $id, 'media' );
+		( new QueueController() )->addItemToQueue( $imageModel, array( 'action' => 'requestAlt' ) );
+		$this->runQueueUntilEmpty();
+
+		$this->assertSame(
+			'A mock ai alt text.',
+			get_post_meta( $id, '_wp_attachment_image_alt', true ),
+			'Precondition: AI data was generated for the image that gets replaced'
+		);
+
+		return $id;
+	}
+
+	/**
+	 * With aiPreserve on, the AI texts of the replaced image must not block
+	 * the request for the new one: wp_handle_replace undoes them (back to
+	 * the empty pre-AI values), drops the AI record, and every field is
+	 * requested again — on a plain replace the title too, because it is back
+	 * to the file name.
+	 */
+	public function test_replace_undoes_ai_data_so_preserve_requests_all_fields_again() {
+		$id            = $this->attachmentWithAiData( true );
+		$originalTitle = AiDataModel::getModelByAttachment( $id, 'media' )->getOriginalData()['post_title'];
+
+		do_action( 'wp_handle_replace', array( 'post_id' => $id ) );
+
+		$post = get_post( $id );
+		$this->assertSame( '', get_post_meta( $id, '_wp_attachment_image_alt', true ), 'Alt is back to its pre-AI value' );
+		$this->assertSame( '', $post->post_excerpt, 'Caption is back to its pre-AI value' );
+		$this->assertSame( '', $post->post_content, 'Description is back to its pre-AI value' );
+		$this->assertSame( $originalTitle, $post->post_title, 'Title is back to its pre-AI value' );
+
+		AiDataModel::flushModelCache( $id );
+		$aiModel = AiDataModel::getModelByAttachment( $id, 'media' );
+		$this->assertSame( AiDataModel::AI_STATUS_NOTHING, $aiModel->getStatus(), 'The AI record is gone' );
+		$this->assertTrue( $aiModel->isProcessable(), 'The replaced image can be sent to AI again' );
+
+		$returnDataList = $aiModel->getOptimizeData()['returndatalist'];
+		foreach ( array( 'alt', 'caption', 'description', 'post_title' ) as $field ) {
+			$this->assertSame(
+				AiDataModel::F_STATUS_OK,
+				$returnDataList[ $field ]['status'],
+				"aiPreserve must not hold back '$field' after the replace"
+			);
+		}
+	}
+
+	/**
+	 * A field the user edited after generation is user content: the replace
+	 * leaves it alone, while the untouched AI fields are undone.
+	 */
+	public function test_replace_keeps_ai_field_the_user_edited() {
+		$id = $this->attachmentWithAiData( true );
+
+		update_post_meta( $id, '_wp_attachment_image_alt', 'Alt the user wrote' );
+
+		do_action( 'wp_handle_replace', array( 'post_id' => $id ) );
+
+		$this->assertSame(
+			'Alt the user wrote',
+			get_post_meta( $id, '_wp_attachment_image_alt', true ),
+			'An alt edited after generation must survive the replace'
+		);
+		$this->assertSame( '', get_post( $id )->post_excerpt, 'Sentinel: the untouched AI caption was undone' );
+	}
+
+	/**
+	 * In post content the replace applies Undo's exact-match rule: an
+	 * in-content alt still equal to the generated text is restored, one the
+	 * user edited stays.
+	 */
+	public function test_replace_restores_untouched_in_content_alt_and_keeps_edited_one() {
+		$this->ensureHooksWired();
+		$this->purgeAiData();
+
+		$settings                  = \wpSPIO()->settings();
+		$settings->aiPreserve      = 0;
+		$settings->ai_gen_filename = 0;
+
+		$id  = $this->uploadFixture( 'fixture-small.jpg' );
+		$src = esc_url( wp_get_attachment_url( $id ) );
+		$this->purgeQueueTable();
+		update_post_meta( $id, '_wp_attachment_image_alt', 'original human alt' );
+
+		$untouched = self::factory()->post->create( array( 'post_content' => '<img src="' . $src . '" alt="" />' ) );
+		$edited    = self::factory()->post->create( array( 'post_content' => '<img src="' . $src . '" alt="" />' ) );
+
+		$imageModel = \wpSPIO()->filesystem()->getImage( $id, 'media' );
+		( new QueueController() )->addItemToQueue( $imageModel, array( 'action' => 'requestAlt' ) );
+		$this->runQueueUntilEmpty();
+
+		clean_post_cache( $untouched );
+		$this->assertStringContainsString(
+			'alt="A mock ai alt text."',
+			get_post( $untouched )->post_content,
+			'Precondition: the AI run filled the empty in-content alt'
+		);
+
+		wp_update_post( array(
+			'ID'           => $edited,
+			'post_content' => '<img src="' . $src . '" alt="Alt the editor wrote" />',
+		) );
+
+		do_action( 'wp_handle_replace', array( 'post_id' => $id ) );
+
+		clean_post_cache( $untouched );
+		clean_post_cache( $edited );
+		$this->assertStringContainsString(
+			'alt="original human alt"',
+			get_post( $untouched )->post_content,
+			'The untouched AI alt in post content is restored'
+		);
+		$this->assertStringContainsString(
+			'alt="Alt the editor wrote"',
+			get_post( $edited )->post_content,
+			'The in-content alt the editor wrote stays'
+		);
+	}
+
+	/**
+	 * Without an AI record there is nothing to undo: the fields keep their
+	 * values.
+	 */
+	public function test_replace_without_ai_data_leaves_fields_alone() {
+		$this->ensureHooksWired();
+		$this->purgeAiData();
+
+		$id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->purgeQueueTable();
+		update_post_meta( $id, '_wp_attachment_image_alt', 'Alt the user wrote' );
+		wp_update_post( array( 'ID' => $id, 'post_excerpt' => 'Caption the user wrote' ) );
+
+		do_action( 'wp_handle_replace', array( 'post_id' => $id ) );
+
+		$this->assertSame( 'Alt the user wrote', get_post_meta( $id, '_wp_attachment_image_alt', true ) );
+		$this->assertSame( 'Caption the user wrote', get_post( $id )->post_excerpt );
 	}
 }

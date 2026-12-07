@@ -68,6 +68,11 @@ class UndoAiSeoAbility
 			];
 		}
 
+		// @todo The item is marked with getAltDataAction() instead of undoAltDataAction(),
+		//       so OptimizeAiController::handleReplace() never takes its undo branch: in
+		//       'missing' mode the AI alt in post content is not restored (the in-content
+		//       alt is non-empty, so the regular branch skips it). Suggested fix: call
+		//       $qItem->undoAltDataAction(), as AjaxController::undoAltData() does.
 		$qItem = new QueueItem( [ 'imageModel' => $imageModel ] );
 		$qItem->getAltDataAction();
 

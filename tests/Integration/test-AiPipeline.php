@@ -481,6 +481,30 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Undo restores only the fields that still hold the generated text: a
+	 * field the user edited after generation is user content and stays.
+	 */
+	public function test_undo_keeps_attachment_field_edited_after_generation() {
+		$attachment_id = $this->freshAttachment();
+
+		$this->enqueueAi( $attachment_id );
+		$this->runQueueUntilEmpty();
+		$this->assertSame( 'A mock ai caption.', get_post( $attachment_id )->post_excerpt, 'Precondition: AI caption was generated' );
+
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', 'Alt the user wrote' );
+
+		AiDataModel::flushModelCache( $attachment_id );
+		AiDataModel::getModelByAttachment( $attachment_id, 'media' )->revert();
+
+		$this->assertSame(
+			'Alt the user wrote',
+			get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			'revert() must leave an alt the user edited after generation alone'
+		);
+		$this->assertSame( '', get_post( $attachment_id )->post_excerpt, 'revert() still restores the untouched caption' );
+	}
+
+	/**
 	 * A requestAlt action submitted when no valid API key is configured must
 	 * not reach the AI API; processQueue() must return APIKEY_FAILED and the
 	 * alt text must remain empty.
