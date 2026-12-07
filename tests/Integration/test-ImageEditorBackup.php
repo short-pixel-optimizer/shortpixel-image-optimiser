@@ -111,4 +111,28 @@ class ImageEditorBackupTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( basename( $original ), basename( $full ), 'It is the backup of the unscaled original.' );
 		$this->assertFileExists( $full );
 	}
+
+	/**
+	 * With single-file backup and a `-scaled` image whose only backup file
+	 * (that of the unscaled original) is gone from disk, there is nothing
+	 * to offer: the editor gets the path WordPress asked for, as a string,
+	 * for the full size and for a thumbnail.
+	 */
+	public function test_scaled_image_with_single_file_backup_and_a_missing_backup_file_answers_the_given_path() {
+		$attachment_id = $this->optimizedAttachment( 'fixture-large.jpg', true );
+		$file          = get_attached_file( $attachment_id );
+		$this->assertStringEndsWith( '-scaled.jpg', $file, 'Sentinel: the image is scaled.' );
+
+		$backup = $this->imageForEditor( $attachment_id, 'full' );
+		$this->assertIsString( $backup, 'Sentinel: the editor gets a path while the backup exists.' );
+		$this->assertStringContainsString( 'ShortpixelBackups', $backup, 'Sentinel: that path is the backup.' );
+		$this->assertFileExists( $backup, 'Sentinel: the backup is on disk.' );
+
+		unlink( $backup );
+		clearstatcache();
+		$this->resetPluginSingletons();
+
+		$this->assertSame( $file, $this->imageForEditor( $attachment_id, 'full' ), 'The full size answers the given path.' );
+		$this->assertSame( $file, $this->imageForEditor( $attachment_id, 'thumbnail' ), 'The thumbnail answers the given path.' );
+	}
 }
