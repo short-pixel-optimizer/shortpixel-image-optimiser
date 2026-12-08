@@ -1138,6 +1138,43 @@ div.spio-modal-title {
   text-align: center;
   padding: 0 8px;
 }
+.wrap.is-shortpixel-settings-page section#tab-debug .debug-view-toggle {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug .debug-views {
+  display: flex;
+  gap: 4px;
+  margin: 10px 0 20px;
+  border-bottom: 1px solid #ccc;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug .debug-views label {
+  padding: 8px 16px;
+  margin-bottom: -1px;
+  border: 1px solid #ccc;
+  border-radius: 4px 4px 0 0;
+  background: #f3f3f3;
+  cursor: pointer;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug .debug-views label:hover {
+  background: #fff;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-spio:checked ~ .debug-views label[for=debug-view-spio],
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-emr:checked ~ .debug-views label[for=debug-view-emr] {
+  background: #fff;
+  border-bottom-color: #fff;
+  font-weight: 700;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-spio:focus-visible ~ .debug-views label[for=debug-view-spio],
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-emr:focus-visible ~ .debug-views label[for=debug-view-emr] {
+  outline: 2px solid #1ABDCA;
+  outline-offset: -2px;
+}
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-emr:checked ~ .debug-view-spio,
+.wrap.is-shortpixel-settings-page section#tab-debug #debug-view-spio:checked ~ .debug-view-spio ~ * {
+  display: none;
+}
 .wrap.is-shortpixel-settings-page section.banner {
   width: 100%;
   background-color: #fff;

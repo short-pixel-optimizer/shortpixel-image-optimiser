@@ -435,6 +435,47 @@
            padding: 0 8px;
         }
      }
+
+     // Views of the tab (ShortPixel / Enable Media Replace), CSS only. The
+     // radio buttons precede the menu and both views; the EMR view is
+     // everything after .debug-view-spio. Without the radio buttons (EMR not
+     // active) none of this applies and the whole tab shows.
+     .debug-view-toggle {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+     }
+     .debug-views {
+        display: flex;
+        gap: 4px;
+        margin: 10px 0 20px;
+        border-bottom: 1px solid #ccc;
+
+        label {
+           padding: 8px 16px;
+           margin-bottom: -1px;
+           border: 1px solid #ccc;
+           border-radius: 4px 4px 0 0;
+           background: #f3f3f3;
+           cursor: pointer;
+           &:hover { background: #fff; }
+        }
+     }
+     #debug-view-spio:checked ~ .debug-views label[for="debug-view-spio"],
+     #debug-view-emr:checked ~ .debug-views label[for="debug-view-emr"] {
+        background: #fff;
+        border-bottom-color: #fff;
+        font-weight: 700;
+     }
+     #debug-view-spio:focus-visible ~ .debug-views label[for="debug-view-spio"],
+     #debug-view-emr:focus-visible ~ .debug-views label[for="debug-view-emr"] {
+        outline: 2px solid $blue_default;
+        outline-offset: -2px;
+     }
+     #debug-view-emr:checked ~ .debug-view-spio,
+     #debug-view-spio:checked ~ .debug-view-spio ~ * {
+        display: none;
+     }
   }
 
   section.banner

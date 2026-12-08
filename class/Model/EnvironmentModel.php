@@ -148,6 +148,9 @@ class EnvironmentModel extends \ShortPixel\Model
         'soliquy' => ['lite' => 'soliloquy-lite/soliloquy-lite.php',
                       'pro' => 'soliloquy/soliloquy.php',
                   ],
+        'emr' => ['lite' => 'enable-media-replace/enable-media-replace.php',
+                  'pro' => 'enable-media-replace-pro/enable-media-replace-pro.php',
+                 ],
 
      ];
 
