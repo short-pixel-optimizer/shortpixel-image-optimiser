@@ -450,7 +450,7 @@ class AbilitiesController
 
 		$abilities['shortpixel/undo-ai-seo'] = [
 			'label'               => __( 'Undo AI Image SEO', 'shortpixel-image-optimiser' ),
-			'description'         => __( 'Reverts AI-generated SEO metadata (alt, caption, description, title) to the pre-generation values. Does not consume credits. Filename renames are not reversed. Custom Media is not supported', 'shortpixel-image-optimiser' ),
+			'description'         => __( 'Reverts AI-generated SEO metadata (alt, caption, description, title) to the pre-generation values. Fields edited after generation are left unchanged. Does not consume credits. Filename renames are not reversed. Custom Media is not supported', 'shortpixel-image-optimiser' ),
 			'category'            => self::ABILITY_CATEGORY,
 			'execute_callback'    => [ UndoAiSeoAbility::class, 'execute' ],
 			'permission_callback' => [ $this, 'userCanOptimize' ],

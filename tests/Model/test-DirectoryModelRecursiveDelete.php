@@ -113,4 +113,51 @@ class DirectoryModelRecursiveDeleteTest extends WP_UnitTestCase {
 	public function test_isEmpty_false_for_a_missing_folder() {
 		$this->assertFalse( ( new DirectoryModel( $this->tree . '/missing' ) )->isEmpty() );
 	}
+
+	/**
+	 * Pins a known defect: when the uploads folder is reached through a
+	 * symlink (deployments that link `uploads` to a shared folder),
+	 * recursiveDelete() does not remove a tree below it. The subfolder
+	 * guard compares the unresolved path of the directory with the resolved
+	 * paths that getSubDirectories() answers, so every subfolder counts as
+	 * lying outside: the files directly in the directory are removed, but
+	 * no subfolder is entered, the directory is not empty, and the answer is
+	 * false. The automatic backup removal of whole year folders and the
+	 * "remove all backups" tool then leave the backups in their subfolders.
+	 *
+	 * @todo See DirectoryModel::recursiveDelete(): compare with the
+	 *       resolved uploads path.
+	 * When fixed, this test fails; flip it: the answer is true and the
+	 * tree is gone.
+	 */
+	public function test_recursiveDelete_below_a_symlinked_uploads_folder_keeps_the_subfolders_pinned_for_deferred_fix() {
+		$upload = wp_upload_dir();
+		$real   = untrailingslashit( $upload['basedir'] );
+		$link   = $real . '-link-' . uniqid();
+		$this->assertTrue( symlink( $real, $link ), 'Sentinel: the symlink to the uploads folder is created.' );
+
+		$viaLink = function ( $dirs ) use ( $real, $link ) {
+			foreach ( array( 'basedir', 'path' ) as $key ) {
+				$dirs[ $key ] = $link . substr( $dirs[ $key ], strlen( $real ) );
+			}
+			return $dirs;
+		};
+		add_filter( 'upload_dir', $viaLink );
+
+		try {
+			$tree = $link . substr( $this->tree, strlen( $real ) );
+			$this->assertSame( $link, untrailingslashit( wp_upload_dir()['basedir'] ), 'Sentinel: WordPress reports the uploads folder through the link.' );
+			$this->assertNotSame( $tree, realpath( $tree ), 'Sentinel: the path of the tree is not its resolved path.' );
+			$this->assertFileExists( $tree . '/sub/b.jpg', 'Sentinel: the tree is reachable through the link.' );
+
+			$result = ( new DirectoryModel( $tree ) )->recursiveDelete();
+
+			$this->assertFalse( $result, 'Pinned: fixed? The tree below a symlinked uploads folder is removed and the answer is true — flip this pin.' );
+			$this->assertFileExists( $this->tree . '/sub/b.jpg', 'Pinned: the subfolder is not entered, its file stays.' );
+			$this->assertFileDoesNotExist( $this->tree . '/a.jpg', 'The files directly in the directory are removed.' );
+		} finally {
+			remove_filter( 'upload_dir', $viaLink );
+			unlink( $link );
+		}
+	}
 }

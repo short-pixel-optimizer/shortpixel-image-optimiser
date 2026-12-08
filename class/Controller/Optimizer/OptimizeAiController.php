@@ -1601,10 +1601,12 @@ class OptimizeAiController extends OptimizerBase
     }
 
     /**
-     * Reverts AI-generated data for an attachment back to its original values.
+     * Reverts AI-generated data for an attachment.
      *
      * Reads the original (pre-AI) alt, caption, description, and post_title from the
-     * AiDataModel, calls AiDataModel::revert() to clear the generated data, then calls
+     * AiDataModel and calls AiDataModel::revert(), which deletes the AI record and puts
+     * the original value back in every attachment field that still holds the generated
+     * text; a field the user edited after generation stays as it is. Then calls
      * replaceImageAttributes() to write the original values back into post content.
      * Marks the queue item done with STATUS_NOT_API. Returns the result of getAltData()
      * for display in the media modal.
@@ -1616,9 +1618,10 @@ class OptimizeAiController extends OptimizerBase
      * alt exactly matches the previously generated text ($generated is passed
      * as $prevAiData below); a manually edited alt is treated as reviewed and
      * left alone. See the handleReplace() docblock. Callers MUST mark the
-     * slot via QueueItem::undoAltDataAction() first (AjaxController does) or
-     * the undo branch never engages. The bulk-undo queue path also reaches
-     * this method.
+     * slot via QueueItem::undoAltDataAction() first or the undo branch never
+     * engages: AjaxController::undoAltData() and the Enable Media Replace
+     * handler in AdminController do, UndoAiSeoAbility does not (see the @todo
+     * there). The bulk-undo queue path also reaches this method.
      *
      * @todo The post-content restore goes through replaceImageAttributes(),
      *       which early-returns when settings->ai_content_replace='none', so

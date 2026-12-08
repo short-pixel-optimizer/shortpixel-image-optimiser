@@ -715,8 +715,9 @@ class DirectoryModel extends \ShortPixel\Model
    * @todo The uploads guard compares the unresolved uploads path of
    *       wp_upload_dir() with resolved paths (getSubDirectories() uses
    *       realpath). When the uploads folder or a folder above it is a
-   *       symlink, every subfolder fails the guard and nothing is removed.
-   *       Suggested fix: compare with the resolved uploads path.
+   *       symlink, every subfolder fails the guard: the files directly in
+   *       the directory are removed, the subfolders and the directory
+   *       itself stay. Suggested fix: compare resolved paths on both sides.
    *
    * @return bool True when the directory is gone.
    */
