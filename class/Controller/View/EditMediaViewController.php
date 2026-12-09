@@ -147,6 +147,8 @@ class EditMediaViewController extends \ShortPixel\ViewController
       {
           $this->post_id = $post->ID;
 					$this->view->debugInfo = array();
+					$this->view->debugOpen = array();
+					$this->view->debugActions = array();
 					$this->view->id = $this->post_id;
 					$this->view->list_actions = '';
 
@@ -185,6 +187,8 @@ class EditMediaViewController extends \ShortPixel\ViewController
           if(true === \wpSPIO()->env()->is_debug )
           {
             $this->view->debugInfo = $this->getDebugInfo();
+            $this->view->debugOpen = $this->getDebugOpenKeys();
+            $this->view->debugActions = $this->getDebugActions();
           }
 
           $this->loadView();
@@ -269,6 +273,53 @@ class EditMediaViewController extends \ShortPixel\ViewController
       }
 
       /**
+       * Returns the action buttons shown at the bottom of the debug window.
+       *
+       * Actions change the image, so they are kept apart from the diagnostic rows
+       * and ask for confirmation before they run.
+       *
+       * @return array<string, array{label: string, confirm: string, onclick: string}> Actions keyed by name.
+       */
+      protected function getDebugActions()
+      {
+          $actions = [];
+
+          if (OptimizeAiController::getInstance()->isAIEnabled())
+          {
+            $actions['ai-redo'] = [
+              'label' => __('Redo AI Replacement', 'shortpixel-image-optimiser'),
+              'confirm' => __('Redo the AI replacement for this image? This sends a new AI request.', 'shortpixel-image-optimiser'),
+              'onclick' => 'window.ShortPixelProcessor.screen.RedoAiReplacement(' . intval($this->post_id) . ');',
+            ];
+          }
+
+          return $actions;
+      }
+
+      /**
+       * Returns the debug rows the user unfolded in an earlier debug session.
+       *
+       * The debug window folds every array / object row by default. res/js/shortpixel-debug.js
+       * stores the keys of the rows the user opens in the `spio_debug_open` cookie
+       * (comma-separated, expires after a day); the view renders those rows with
+       * the `open` attribute, so the folding itself needs no JavaScript.
+       *
+       * @return string[] Row keys (see getDebugInfo()) to render unfolded.
+       */
+      protected function getDebugOpenKeys()
+      {
+          if (! isset($_COOKIE['spio_debug_open']))
+          {
+            return [];
+          }
+
+          $raw = sanitize_text_field(wp_unslash($_COOKIE['spio_debug_open']));
+          $keys = array_map('sanitize_key', explode(',', $raw));
+
+          return array_values(array_filter($keys));
+      }
+
+      /**
        * Collects full diagnostic information for an attachment (debug mode only).
        *
        * Returns an empty array immediately when SPIO debug mode is off. Otherwise
@@ -279,7 +330,16 @@ class EditMediaViewController extends \ShortPixel\ViewController
        * backup file locations for the main image and all thumbnails, and the raw
        * WordPress attachment metadata array.
        *
-       * @return array<int|string, array{0: string, 1: mixed}> Rows of [label, value] pairs.
+       * Every row has a named key (e.g. 'queue-item', 'backup-data',
+       * 'thumbnail-medium'). The view uses the key as the row's CSS class
+       * (`debug-<key>`) and, for rows whose value is an array or object, as the
+       * id under which the row's folded / unfolded state is kept in the
+       * `spio_debug_open` cookie (see getDebugOpenKeys()).
+       *
+       * Array / object rows carry a third element: a short description of where the
+       * data comes from (system · source · meaning), shown next to the row's title.
+       *
+       * @return array<string, array{0: string, 1: mixed, 2?: string}> Rows of [label, value, description], keyed by row name.
        */
       protected function getDebugInfo()
       {
@@ -312,8 +372,8 @@ class EditMediaViewController extends \ShortPixel\ViewController
 					$hasrecord = ($imageObj->hasDBRecord()) ? '<span class="green">Yes</span>' : '<span class="red">No</span> ';
 
           $debugInfo = [];
-          $debugInfo[] = array(__('URL (get attachment URL)', 'shortpixel_image_optiser'), wp_get_attachment_url($this->post_id));
-          $debugInfo[] = array(__('File (get attached)', 'shortpixel-image-optimiser'), get_attached_file($this->post_id));
+          $debugInfo['url'] = array(__('URL (get attachment URL)', 'shortpixel_image_optiser'), wp_get_attachment_url($this->post_id));
+          $debugInfo['file'] = array(__('File (get attached)', 'shortpixel-image-optimiser'), get_attached_file($this->post_id));
 
 					if ($imageObj->is_virtual())
 					{
@@ -325,41 +385,41 @@ class EditMediaViewController extends \ShortPixel\ViewController
             else
               $vtext = 'Not set';
 
-						$debugInfo[] = array(__('Is Virtual: ', 'shortpixel-image-optimiser') . $vtext, $imageObj->getFullPath() );
+						$debugInfo['virtual'] = array(__('Is Virtual: ', 'shortpixel-image-optimiser') . $vtext, $imageObj->getFullPath() );
 					}
 
-          $debugInfo[] = array(__('Size and Mime (ImageObj)', 'shortpixel-image-optimiser'), $imageObj->get('width') . 'x' . $imageObj->get('height'). ' (' . $imageObj->get('mime') . ')');
-          $debugInfo[] = array(__('Status (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj->getMeta('status') . ' '   );
+          $debugInfo['size-mime'] = array(__('Size and Mime (ImageObj)', 'shortpixel-image-optimiser'), $imageObj->get('width') . 'x' . $imageObj->get('height'). ' (' . $imageObj->get('mime') . ')');
+          $debugInfo['status'] = array(__('Status (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj->getMeta('status') . ' '   );
 
-					$debugInfo[] = array(__('Processable', 'shortpixel-image-optimiser'), $processable);
-          $debugInfo[] = array(__('Optimized', 'shortpixel-image-optimiser'), $optimized);
-					$debugInfo[] = array(__('Avif/Webp needed', 'shortpixel-image-optimiser'), $anyFileType);
-					$debugInfo[] = array(__('Restorable', 'shortpixel-image-optimiser'), $restorable);
-					$debugInfo[] = array(__('Record', 'shortpixel-image-optimiser'), $hasrecord);
+					$debugInfo['processable'] = array(__('Processable', 'shortpixel-image-optimiser'), $processable);
+          $debugInfo['optimized'] = array(__('Optimized', 'shortpixel-image-optimiser'), $optimized);
+					$debugInfo['any-filetype'] = array(__('Avif/Webp needed', 'shortpixel-image-optimiser'), $anyFileType);
+					$debugInfo['restorable'] = array(__('Restorable', 'shortpixel-image-optimiser'), $restorable);
+					$debugInfo['db-record'] = array(__('Record', 'shortpixel-image-optimiser'), $hasrecord);
 
           $lastSave = $imageObj->getMeta('lastSave'); 
           if (null !== $lastSave)
           {
-             $debugInfo[] = array(__('Last Saved', 'shortpixel-image-optimiser'), $lastSave);
+             $debugInfo['last-save'] = array(__('Last Saved', 'shortpixel-image-optimiser'), $lastSave);
           }
 
 					if ($imageObj->getMeta()->convertMeta()->didTry())
 					{
-						 $debugInfo[] = array(__('Converted', 'shortpixel-image-optimiser'), ($imageObj->getMeta()->convertMeta()->isConverted() ?'<span class="green">Yes</span>' : '<span class="red">No</span> '));
-						 $debugInfo[] = array(__('Checksum', 'shortpixel-image-optimiser'), $imageObj->getMeta()->convertMeta()->didTry());
-						 $debugInfo[] = array(__('Error', 'shortpixel-image-optimiser'), $imageObj->getMeta()->convertMeta()->getError());
+						 $debugInfo['convert-converted'] = array(__('Converted', 'shortpixel-image-optimiser'), ($imageObj->getMeta()->convertMeta()->isConverted() ?'<span class="green">Yes</span>' : '<span class="red">No</span> '));
+						 $debugInfo['convert-checksum'] = array(__('Checksum', 'shortpixel-image-optimiser'), $imageObj->getMeta()->convertMeta()->didTry());
+						 $debugInfo['convert-error'] = array(__('Error', 'shortpixel-image-optimiser'), $imageObj->getMeta()->convertMeta()->getError());
 					}
 
-          $debugInfo[] = array(__('WPML Duplicates', 'shortpixel-image-optimiser'), json_encode($imageObj->getWPMLDuplicates()) );
+          $debugInfo['wpml-duplicates'] = array(__('WPML Duplicates', 'shortpixel-image-optimiser'), json_encode($imageObj->getWPMLDuplicates()) );
 
 					if ($imageObj->getParent() !== false)
 					{
-						 $debugInfo[] = array(__('WPML duplicate - Parent: ', 'shortpixel-image-optimiser'), $imageObj->getParent());
+						 $debugInfo['wpml-parent'] = array(__('WPML duplicate - Parent: ', 'shortpixel-image-optimiser'), $imageObj->getParent());
 					}
 
 					if (isset($urls))
 					{
-						 $debugInfo[] = array(__('To Optimize URLS', 'shortpixel-image-optimiser'),  $urls);
+						 $debugInfo['optimize-urls'] = array(__('To Optimize URLS', 'shortpixel-image-optimiser'),  $urls, 'SPIO · ImageModel::getOptimizeData() · URLs of the files the optimization API is asked to process');
 					}
 
           $item = QueueItems::getImageItem($imageObj);
@@ -373,8 +433,8 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
 						 $returnEnqueue = $item->returnEnqueue();
 
-						 $debugInfo[] = array(__('Image to Queue', 'shortpixel-image-optimiser'), $returnEnqueue );
-             $debugInfo[] = [__('Counts', 'shortpixel-image-optimiser'), $counts];
+						 $debugInfo['queue-item'] = array(__('Image to Queue', 'shortpixel-image-optimiser'), $returnEnqueue, 'SPIO queue · QueueItem::returnEnqueue() · what an optimize action would enqueue (debug dry run, nothing is queued)');
+             $debugInfo['queue-counts'] = [__('Counts', 'shortpixel-image-optimiser'), $counts, 'SPIO queue · QueueItem data()->counts · credits and files (base, WebP, AVIF) that optimization would use'];
 
 					}
 
@@ -384,22 +444,20 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
             $aiProcessable = ($aiDataModel->isProcessable()) ? '<span class="green">Yes</span>' : '<span class="red">No</span> ';
 
-            $debugInfo[] = ['AI - is Processable', $aiProcessable]; 
+            $debugInfo['ai-processable'] = ['AI - is Processable', $aiProcessable]; 
 
             if (true === $aiDataModel->isProcessable())
             {
-              $debugInfo[] = ['Ai - Paramlist ', $aiDataModel->getOptimizeData() ];            
+              $debugInfo['ai-paramlist'] = ['AI - Paramlist', $aiDataModel->getOptimizeData(), 'SPIO AI · AiDataModel::getOptimizeData() · request the AI API would get, built from the AI settings'];            
             }
             else
             {
-               $debugInfo[] = ['Ai - Reason', $aiDataModel->getProcessableReason()];
+               $debugInfo['ai-reason'] = ['AI - Reason', $aiDataModel->getProcessableReason(), 'SPIO AI · AiDataModel::getProcessableReason() · why AI cannot process this image'];
             }
             if (true === $aiDataModel->isSomeThingGenerated())
             {
-              $debugInfo[] = ['Ai -Generated ', $aiDataModel->getGeneratedData()];
+              $debugInfo['ai-generated'] = ['AI - Generated', $aiDataModel->getGeneratedData(), 'SPIO AI · AiDataModel::getGeneratedData() · AI-generated texts, from the shortpixel_aipostmeta table'];
             }
-
-            $debugInfo[] = ['', '<a href="javascript:window.ShortPixelProcessor.screen.RedoAiReplacement(' . $this->post_id . ');">Redo Ai Replacement</a>'];
 
           }
 
@@ -410,15 +468,15 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
           $needs_regen = ($backupModel->needsRegenerate()) ? '<span class="green">Yes</span>' : '<span class="red">No</span> ';
 
-          $debugInfo[] = ['Backup thumbnails needs regenerate', $needs_regen]; 
-          $debugInfo['backupData'] = ['BackupData', $backupData]; 
+          $debugInfo['backup-needs-regenerate'] = ['Backup thumbnails needs regenerate', $needs_regen]; 
+          $debugInfo['backup-data'] = ['BackupData', $backupData, 'SPIO backup · BackupModel::getBackupData() · backup status and file for the main image and every thumbnail, read from disk']; 
 
 
-          $debugInfo['imagemetadata'] = array(__('ImageModel Metadata (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj);
-					$debugInfo[] = array('', '<hr>');
+          $debugInfo['image-model-metadata'] = array(__('ImageModel Metadata (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj, 'SPIO · MediaLibraryModel object · ShortPixel metadata, from the shortpixel_postmeta table');
+					$debugInfo['separator-image-metadata'] = array('', '<hr>');
 
-          $debugInfo['wpmetadata'] = array(__('WordPress Get Attachment Metadata', 'shortpixel-image-optimiser'), $meta );
-					$debugInfo[] = array('', '<hr>');
+          $debugInfo['wp-metadata'] = array(__('WordPress Get Attachment Metadata', 'shortpixel-image-optimiser'), $meta, 'WordPress · wp_get_attachment_metadata() · the _wp_attachment_metadata post meta (sizes, file, image_meta)');
+					$debugInfo['separator-wp-metadata'] = array('', '<hr>');
 
 
 						if ($backupModel->hasBackup($imageObj) )
@@ -433,54 +491,53 @@ class EditMediaViewController extends \ShortPixel\ViewController
 							 $backupFile = $fs->getFile($fs->getBackupDirectory($imageObj) . $backupModel->getBackupFileName($imageObj));
 						}
 
-            $debugInfo[] = array(__('Backup Folder', 'shortpixel-image-optimiser'), (string) $backupFile->getFileDir() );
+            $debugInfo['backup-folder'] = array(__('Backup Folder', 'shortpixel-image-optimiser'), (string) $backupFile->getFileDir() );
 						if ($backupModel->hasBackup($imageObj))
             {
 							$backupText = __('Backup File:', 'shortpixel-image-optimiser');
-              $debugInfo[] = array( $backupText, (string) $backupFile . '(' . UiHelper::formatBytes($backupFile->getFileSize()) . ')' );
+              $debugInfo['backup-file'] = array( $backupText, (string) $backupFile . '(' . UiHelper::formatBytes($backupFile->getFileSize()) . ')' );
 
-              $debugInfo[] = ['Main Backup:', (string) $backupModel->getMainBackupFile()];
+              $debugInfo['backup-main'] = ['Main Backup:', (string) $backupModel->getMainBackupFile()];
             }
               else {
 							$backupText = __('Target Backup File after optimization (no backup) ', 'shortpixel-image-optimiser');
-              $debugInfo[] = [$backupText, (string) $backupFile];
+              $debugInfo['backup-main-missing'] = array(__("No Main File Backup Available", 'shortpixel-image-optimiser'), '');
+              $debugInfo['backup-target'] = [$backupText, (string) $backupFile];
 						}
-
-            $debugInfo[] =  array(__("No Main File Backup Available", 'shortpixel-image-optimiser'), '');
 
 					if ($imageObj->getMeta()->convertMeta()->isConverted())
 					{
 							//$convertedBackup = ($imageObj->hasBackup(array('forceConverted' => true))) ? '<span class="green">Yes</span>' : '<span class="red">No</span>';
               $convertedBackup = ($backupModel->hasBackup($imageObj)) ? '<span class="green">Yes</span>' : '<span class="red">No</span>';
 							$backup = $backupModel->getBackupFile($imageObj);
-						 $debugInfo[] = array('Has converted backup', $convertedBackup);
+						 $debugInfo['converted-has-backup'] = array('Has converted backup', $convertedBackup);
 						 if (is_object($backup))
-						 	$debugInfo[] = array('Backup: ', $backup->getFullPath() );
+						 	$debugInfo['converted-backup'] = array('Backup: ', $backup->getFullPath() );
 				}
 
           if (true === $imageObj->hasOriginal())
           {
              $original = $imageObj->getOriginalFile();
-             $debugInfo[] = array(__('Has Original File: ', 'shortpixel-image-optimiser'), $original->getFullPath()  . '(' . UiHelper::formatBytes($original->getFileSize()) . ')');
+             $debugInfo['original-file'] = array(__('Has Original File: ', 'shortpixel-image-optimiser'), $original->getFullPath()  . '(' . UiHelper::formatBytes($original->getFileSize()) . ')');
              $orbackup = $backupModel->getBackupFile($original);
 
              $processable = ($original->isProcessable()) ? '<span class="green">Yes</span>' : '<span class="red">No</span> (' . $original->getReason('processable') . ')';
              
              $restorable = ($original->isRestorable()) ? '<span class="green">Yes</span>' : '<span class="red">No</span> (' . 		$original->getReason('restorable') . ')';
 
-             $debugInfo[] = ['Original Processable:', $processable];
-             $debugInfo[] = ['Original Restorable:', $restorable];
+             $debugInfo['original-processable'] = ['Original Processable:', $processable];
+             $debugInfo['original-restorable'] = ['Original Restorable:', $restorable];
 
 
           if ($orbackup)
-              $debugInfo[] = array(__('Has Backup Original Image', 'shortpixel-image-optimiser'), $orbackup->getFullPath() . '(' . UiHelper::formatBytes($orbackup->getFileSize()) . ')');
-						$debugInfo[] = array('', '<hr>');
+              $debugInfo['original-backup'] = array(__('Has Backup Original Image', 'shortpixel-image-optimiser'), $orbackup->getFullPath() . '(' . UiHelper::formatBytes($orbackup->getFileSize()) . ')');
+						$debugInfo['separator-original'] = array('', '<hr>');
           }
 
 
           if (! isset($meta['sizes']) )
           {
-             $debugInfo[] = array('',  __('Thumbnails were not generated', 'shortpixel-image-optimiser'));
+             $debugInfo['thumbnails-missing'] = array('',  __('Thumbnails were not generated', 'shortpixel-image-optimiser'));
           }
           else
           {
@@ -492,7 +549,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
               if ($thumbObj === false)
               {
-                $debugInfo[] =  array(__('Thumbnail not found / loaded: ', 'shortpixel-image-optimiser'), $size );
+                $debugInfo['thumbnail-missing-' . $size] =  array(__('Thumbnail not found / loaded: ', 'shortpixel-image-optimiser'), $size );
                 continue;
               }
 
@@ -522,7 +579,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
 					$dbid = $thumbObj->getMeta('databaseID');
 
-              $debugInfo[] = array('', "<div class='$size previewwrapper'><img src='" . $url . "'><p class='label'>
+              $debugInfo['thumbnail-' . $size] = array('', "<div class='$size previewwrapper'><img src='" . $url . "'><p class='label'>
 							<b>URL:</b> $url ( $display_size - $width X $height ) <br><b>FileName:</b>  $filename <br>
               <b>FileDir:</b> $fileDir <br> <b> $backupText </b> $backup </p>
 							<p><b>Processable: </b> $processable <br> <b>Restorable:</b>  $restorable <br> <b>Record:</b> $hasrecord ($dbid) </p>

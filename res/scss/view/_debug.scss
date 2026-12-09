@@ -1,6 +1,7 @@
 
 
-body.debug-model-active {
+// The page does not scroll while the debug modal is open.
+body.debug-modal-active {
 	 overflow: hidden;
 }
 
@@ -53,6 +54,7 @@ body.debug-model-active {
 		}
 
 	.modal_header {
+		flex: 0 0 auto;
 		text-align: center;
 		font-size: 16px;
 		font-weight: 700;
@@ -85,7 +87,15 @@ body.debug-model-active {
 			}
 		}
 	}
+	// The modal is a flex column (display set by shortpixel-debug.js): the header
+	// stays, the content takes the remaining height and scrolls.
+	flex-direction: column;
+
 	.content, .modal_content {
+		flex: 1 1 auto;
+		min-height: 0;
+		overscroll-behavior: contain;
+		&:focus { outline: none; }
 		padding: 5px 15px 10px;
 		//display: inline-block;
 		//height: 100%;

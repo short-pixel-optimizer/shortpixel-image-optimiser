@@ -130,6 +130,72 @@
 .shortpixel-modal-active .debug-modal.debugInfo .red {
   color: red;
 }
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible {
+  margin: 6px 0;
+  border: 1px solid #dcdcde;
+  border-radius: 3px;
+  background: #fff;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  padding: 6px 10px;
+  background: #f6f7f7;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1d2327;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary::before {
+  content: "";
+  display: inline-block;
+  align-self: center;
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent currentColor;
+  transition: transform 0.15s ease;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary .debug-source {
+  font-size: 11px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #646970;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary:hover, .shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible > summary:focus-visible {
+  background: #f0f0f1;
+  color: #2271b1;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible[open] > summary {
+  border-bottom: 1px solid #dcdcde;
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible[open] > summary::before {
+  transform: rotate(90deg);
+}
+.shortpixel-modal-active .debug-modal.debugInfo details.debug-collapsible pre {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shortpixel-modal-active .debug-modal.debugInfo .debug-actions {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid #dcdcde;
+}
+.shortpixel-modal-active .debug-modal.debugInfo .debug-actions h4 {
+  margin: 0 0 8px;
+}
 
 .shortpixel-rename-result {
   border-left: 4px solid #00C898;
@@ -506,16 +572,24 @@
 }
 
 div.sp-modal-shade {
-  display: none; /* Hidden by default */
-  position: fixed; /* Stay in place */
-  z-index: 10000; /* Sit on top - blame WP-admin for the z-index battle . */
+  display: none;
+  /* Hidden by default */
+  position: fixed;
+  /* Stay in place */
+  z-index: 10000;
+  /* Sit on top - blame WP-admin for the z-index battle . */
   left: 0;
   top: 0;
-  width: 100%; /* Full width */
-  height: 100%; /* Full height */
-  overflow: auto; /* Enable scroll if needed */
-  background: rgb(0, 0, 0); /* Fallback color */
-  background: rgba(0, 0, 0, 0.4); /* Black w/ opacity */
+  width: 100%;
+  /* Full width */
+  height: 100%;
+  /* Full height */
+  overflow: auto;
+  /* Enable scroll if needed */
+  background: black;
+  /* Fallback color */
+  background: rgba(0, 0, 0, 0.4);
+  /* Black w/ opacity */
   opacity: 0.4;
 }
 
@@ -523,9 +597,12 @@ div.shortpixel-modal {
   background-color: #fefefe;
   /*margin: 8% auto;  15% from the top and centered */
   padding: 20px;
-  width: 30%; /* Could be more or less, depending on screen size */
-  min-width: 300px; /* Could be more or less, depending on screen size */
-  z-index: 999999; /* Z-index wars :/ */
+  width: 30%;
+  /* Could be more or less, depending on screen size */
+  min-width: 300px;
+  /* Could be more or less, depending on screen size */
+  z-index: 999999;
+  /* Z-index wars :/ */
   position: fixed;
   top: 10%;
   left: 50%;
@@ -572,7 +649,7 @@ div.sp-modal-body {
   padding: 0 !important;
 }
 
-body.debug-model-active {
+body.debug-modal-active {
   overflow: hidden;
 }
 
@@ -601,6 +678,7 @@ body.debug-model-active {
   z-index: 10020;
   display: none;
   background: #ffffff;
+  flex-direction: column;
 }
 .debug-modal.success {
   border: 4px solid green;
@@ -615,6 +693,7 @@ body.debug-model-active {
   background-color: #fff;
 }
 .debug-modal .modal_header {
+  flex: 0 0 auto;
   text-align: center;
   font-size: 16px;
   font-weight: 700;
@@ -646,8 +725,14 @@ body.debug-model-active {
   color: #111;
 }
 .debug-modal .content, .debug-modal .modal_content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
   padding: 5px 15px 10px;
   overflow-y: auto;
+}
+.debug-modal .content:focus, .debug-modal .modal_content:focus {
+  outline: none;
 }
 
 .debugModal_overlay {
