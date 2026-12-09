@@ -74,6 +74,28 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		return $attachment_id;
 	}
 
+	/**
+	 * Create a post whose content is stored exactly as given.
+	 *
+	 * A post saved by a user without `unfiltered_html` goes through kses,
+	 * which rewrites the markup from WordPress 7.2 on (attributes reordered,
+	 * the slash of void elements dropped). Tests that compare post_content
+	 * byte for byte, or match the exact markup of an <img>, save the post as
+	 * an administrator so the stored content is the content they wrote. The
+	 * previous user is restored before the AI run.
+	 */
+	private function createPostWithExactContent( string $content ): int {
+		$previous_user = get_current_user_id();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$post_id = self::factory()->post->create( array( 'post_content' => $content ) );
+		wp_set_current_user( $previous_user );
+
+		// SENTINEL: the fixture is in the database as written.
+		$this->assertSame( $content, get_post( $post_id )->post_content, 'Sentinel: the post content is stored unchanged.' );
+
+		return $post_id;
+	}
+
 	private function enqueueAi( int $attachment_id ): object {
 		$imageModel = \wpSPIO()->filesystem()->getImage( $attachment_id, 'media' );
 		return ( new QueueController() )->addItemToQueue( $imageModel, array( 'action' => 'requestAlt' ) );
@@ -796,7 +818,7 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		$src = esc_url( wp_get_attachment_url( $id ) );
 
 		$original_content = '<p>Before</p><img src="' . $src . '" alt="editor wrote this" /><p>After</p>';
-		$post_id          = self::factory()->post->create( array( 'post_content' => $original_content ) );
+		$post_id          = $this->createPostWithExactContent( $original_content );
 
 		// GOTCHA: any freshImageModel()/resetPluginSingletons() recreates
 		// SettingsModel — flip the switch AFTER that would happen. Here we
@@ -1644,6 +1666,12 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		\wpSPIO()->settings()->ai_gen_caption     = 0;
 		\wpSPIO()->settings()->ai_content_replace = 'missing';
 
+		// The whole test runs as an administrator, like a run started from the
+		// admin screens: the AI run saves the post again, and a save by a user
+		// without `unfiltered_html` has kses rewrite the <img> markup (WordPress
+		// 7.2 on), which the exact pattern below would no longer match.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
 		$id   = $this->freshAttachment();
 		$meta = wp_get_attachment_metadata( $id );
 		$dir  = dirname( get_attached_file( $id ) );
@@ -1658,8 +1686,8 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 
 		$dedup_url  = $u['url'] . '/' . $dedup;
 		$normal_url = $u['url'] . '/' . $meta['sizes']['medium']['file'];
-		$post_id    = self::factory()->post->create(
-			array( 'post_content' => '<img src="' . esc_url( $dedup_url ) . '" alt="" /><img src="' . esc_url( $normal_url ) . '" alt="" />' )
+		$post_id    = $this->createPostWithExactContent(
+			'<img src="' . esc_url( $dedup_url ) . '" alt="" /><img src="' . esc_url( $normal_url ) . '" alt="" />'
 		);
 
 		$this->enqueueAi( $id );
