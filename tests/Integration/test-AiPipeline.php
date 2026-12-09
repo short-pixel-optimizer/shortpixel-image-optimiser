@@ -1707,6 +1707,101 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Markup the next two tests put in a post next to the image: everything
+	 * here is legitimate content that kses removes for a user without the
+	 * `unfiltered_html` capability.
+	 */
+	private function contentKsesWouldStrip( string $src ): string {
+		return '<p>Intro</p><img src="' . $src . '" srcset="' . $src . ' 1x" alt="" />'
+			. '<iframe src="https://www.youtube.com/embed/abc" width="560" height="315"></iframe>'
+			. '<form action="/subscribe" method="post"><input type="email" name="email"><button>Go</button></form>'
+			. '<p>Outro</p>';
+	}
+
+	/**
+	 * Pins a known defect: an AI run without the `unfiltered_html` capability
+	 * strips content from every post it writes an alt into.
+	 *
+	 * handleReplace() saves the post through Replacer2's Updater::updatePost(),
+	 * which calls wp_update_post(). WordPress runs the whole post_content of
+	 * that save through kses when the current user lacks `unfiltered_html`, so
+	 * besides the alt change the post loses its iframes (embeds), forms and
+	 * inputs, scripts, inline SVG, <picture>/<source> and the srcset / sizes of
+	 * its images. That is the case for a run with no user (background
+	 * processing through cron, WP-CLI without --user), for every role below
+	 * super admin on multisite, and on sites that define
+	 * DISALLOW_UNFILTERED_HTML. Each post keeps a revision; Undo AI does not
+	 * bring the content back.
+	 *
+	 * @todo Suggested fix: do not let the save filter the content — suspend
+	 * the kses filters around wp_update_post() in Updater::updatePost()
+	 * (kses_remove_filters(), then kses_init() to put back what the current
+	 * user needs), or write post_content the way Updater::updateRecord() does.
+	 * When fixed, this test fails; flip it: the iframe, the form and the srcset
+	 * are still in the post, as in the administrator test below.
+	 */
+	public function test_ai_run_without_unfiltered_html_strips_other_content_from_the_post_pinned_for_deferred_fix() {
+		\wpSPIO()->settings()->ai_gen_caption     = 0;
+		\wpSPIO()->settings()->ai_content_replace = 'missing';
+
+		$id      = $this->freshAttachment();
+		$content = $this->contentKsesWouldStrip( esc_url( wp_get_attachment_url( $id ) ) );
+		// SENTINEL (inside the helper): the post is stored exactly as written.
+		$post_id = $this->createPostWithExactContent( $content );
+
+		// The run has no user, like background processing through cron.
+		wp_set_current_user( 0 );
+		// SENTINEL: this is the capability the defect depends on.
+		$this->assertFalse( current_user_can( 'unfiltered_html' ), 'Sentinel: the run has no unfiltered_html capability.' );
+
+		$this->enqueueAi( $id );
+		$this->runQueueUntilEmpty();
+		clean_post_cache( $post_id );
+		$after = get_post( $post_id )->post_content;
+
+		// SENTINEL: the run did save this post, and nothing but the save touched it.
+		$this->assertStringContainsString( 'alt="A mock ai alt text."', $after, 'Sentinel: the AI alt was written into the post.' );
+		$this->assertStringContainsString( '<p>Intro</p>', $after, 'Sentinel: the post was not emptied.' );
+		$this->assertStringContainsString( '<p>Outro</p>', $after, 'Sentinel: the post was not emptied.' );
+
+		// THE PIN: content that has nothing to do with the image is gone.
+		$this->assertStringNotContainsString( '<iframe', $after, 'Pinned: fixed? The iframe survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( '<form', $after, 'Pinned: fixed? The form survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( '<input', $after, 'Pinned: fixed? The input survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( 'srcset=', $after, 'Pinned: fixed? The srcset survives the AI run — flip this pin.' );
+	}
+
+	/**
+	 * The same run started by an administrator (who has `unfiltered_html`)
+	 * changes the alt and nothing else: iframe, form and srcset stay. Shows
+	 * that the loss pinned above comes from the capability of the user the
+	 * run happens to have, not from the replacement itself.
+	 */
+	public function test_ai_run_as_administrator_keeps_other_content_of_the_post() {
+		\wpSPIO()->settings()->ai_gen_caption     = 0;
+		\wpSPIO()->settings()->ai_content_replace = 'missing';
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertTrue( current_user_can( 'unfiltered_html' ), 'Sentinel: the run has the unfiltered_html capability.' );
+
+		$id      = $this->freshAttachment();
+		$content = $this->contentKsesWouldStrip( esc_url( wp_get_attachment_url( $id ) ) );
+		$post_id = $this->createPostWithExactContent( $content );
+
+		$this->enqueueAi( $id );
+		$this->runQueueUntilEmpty();
+		clean_post_cache( $post_id );
+		$after = get_post( $post_id )->post_content;
+
+		// SENTINEL: the run did save this post.
+		$this->assertStringContainsString( 'alt="A mock ai alt text."', $after, 'Sentinel: the AI alt was written into the post.' );
+
+		$this->assertStringContainsString( '<iframe src="https://www.youtube.com/embed/abc" width="560" height="315"></iframe>', $after );
+		$this->assertStringContainsString( '<form action="/subscribe" method="post"><input type="email" name="email"><button>Go</button></form>', $after );
+		$this->assertStringContainsString( 'srcset=', $after );
+	}
+
+	/**
 	 * Pins a known defect ("Undo can't bring back my own alt after
 	 * Overwrite"): in 'overwrite' mode the AI replaces an alt the user wrote
 	 * in the post, but that in-post text is never stored anywhere: undo only
