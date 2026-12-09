@@ -897,13 +897,14 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$data = $optimizeData['data'];
 		} else {
 			Log::addError('Something went wrong with handleOptimized', $optimizeData);
+			return false; 
 		}
 
 		$optimized = [];
 
 		// Main file has a index.
 		// @todo In future, he probably should be checked if backup should only be mainfile, or as well the thumbs.
-		$mainFile = (isset($files) && isset($files[$this->mainImageKey])) ? $files[$this->mainImageKey] : false;
+		$mainFile = (isset($files[$this->mainImageKey])) ? $files[$this->mainImageKey] : false;
 
 		// If converted and not using regular backup as leading.
 		$isConverted = (true === $this->getMeta()->convertMeta()->isConverted() && true === $this->getMeta()->convertMeta()->omitBackup());
@@ -3522,7 +3523,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		// try the whole thing, but fetching remote URLS, test if really S3 not in case something went wrong with is_virtual, or it's just something messed up.
 		if ($fileObj->is_virtual() && $env->plugin_active('s3-offload')) {
 
-
+			$is_double = false; 
 			if ($type == 'webp') {
 				$is_double = \wpSPIO()->env()->useDoubleWebpExtension();
 			}
