@@ -723,6 +723,110 @@ class RestoreFlowTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Restore keeps the unlisted marker (the `file` meta value) on an
+	 * unlisted thumbnail, so a second optimisation on the same cached image
+	 * object still treats it as unlisted.
+	 *
+	 * Without the marker, handleOptimized() takes the thumbnail for a
+	 * WordPress size and writes `sizes[<file name>] = ['filesize' => N]`
+	 * into _wp_attachment_metadata (no width, height or file), and the
+	 * shortpixel_postmeta row is saved without `file`, so on the next load
+	 * the thumbnail is found on disk again as not optimised.
+	 *
+	 * Optimise, restore and optimise run in one process on the cached model,
+	 * without flushing the image cache in between.
+	 *
+	 * @covers ShortPixel\Model\Image\MediaLibraryModel::restore
+	 * @covers ShortPixel\Model\Image\MediaLibraryModel::handleOptimized
+	 * @covers ShortPixel\Model\Image\MediaLibraryThumbnailModel::restore
+	 */
+	public function test_restore_then_reoptimize_on_cached_model_keeps_unlisted_thumbnail_out_of_wp_sizes() {
+		global $wpdb;
+
+		\wpSPIO()->settings()->backupImages = 1;
+
+		$addSuffixes = function ( $suffixes ) {
+			return array_merge( $suffixes, array( '_c' ) );
+		};
+		add_filter( 'shortpixel/image/unlisted_suffixes', $addSuffixes );
+
+		$id = $this->uploadFixture( 'fixture-small.jpg' );
+
+		$originalPath = function_exists( 'wp_get_original_image_path' )
+			? wp_get_original_image_path( $id )
+			: get_attached_file( $id );
+
+		$base      = pathinfo( $originalPath, PATHINFO_FILENAME );
+		$ext       = pathinfo( $originalPath, PATHINFO_EXTENSION );
+		$cFileName = $base . '-300x200_c.' . $ext;
+		$cPath     = dirname( $originalPath ) . '/' . $cFileName;
+
+		copy( $this->fixturePath( 'fixture-small.jpg' ), $cPath );
+
+		try {
+			$this->purgeQueueTable();
+			\wpSPIO()->filesystem()->flushImageCache();
+
+			$this->optimizeAttachment( $id );
+
+			$image = \wpSPIO()->filesystem()->getImage( $id, 'media' );
+			$this->assertArrayHasKey(
+				$cFileName,
+				$image->get( 'thumbnails' ),
+				'Sanity: the cached model must hold the _c companion as an unlisted thumbnail.'
+			);
+			$this->assertTrue( $image->restore(), 'Sanity: restore on the cached model must succeed.' );
+
+			$this->assertSame(
+				$cFileName,
+				$image->get( 'thumbnails' )[ $cFileName ]->getMeta( 'file' ),
+				'Restore must keep the unlisted marker (file) on the unlisted thumbnail.'
+			);
+
+			// Second optimisation on the same cached object (no cache flush).
+			$this->purgeQueueTable();
+			$this->optimizeAttachment( $id );
+
+			$wpmeta = wp_get_attachment_metadata( $id );
+			$this->assertArrayNotHasKey(
+				$cFileName,
+				$wpmeta['sizes'],
+				'An unlisted thumbnail must never be written into the WordPress sizes array.'
+			);
+			foreach ( $wpmeta['sizes'] as $sizeName => $sizeData ) {
+				$this->assertArrayHasKey( 'file', $sizeData, "WordPress size '$sizeName' must keep its file value." );
+				$this->assertArrayHasKey( 'width', $sizeData, "WordPress size '$sizeName' must keep its width value." );
+				$this->assertArrayHasKey( 'height', $sizeData, "WordPress size '$sizeName' must keep its height value." );
+			}
+
+			$extraInfo = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT extra_info FROM {$wpdb->prefix}shortpixel_postmeta WHERE attach_id = %d AND size = %s",
+					$id,
+					$cFileName
+				)
+			);
+			$this->assertNotNull( $extraInfo, 'The unlisted thumbnail must have its own shortpixel_postmeta row.' );
+			$extra = json_decode( $extraInfo );
+			$this->assertSame(
+				$cFileName,
+				isset( $extra->file ) ? $extra->file : null,
+				'The shortpixel_postmeta row of the unlisted thumbnail must keep its file value.'
+			);
+
+			// On a fresh load the thumbnail is recognised as unlisted and optimised.
+			\wpSPIO()->filesystem()->flushImageCache();
+			$fresh  = $this->freshImageModel( $id );
+			$thumbs = $fresh->get( 'thumbnails' );
+			$this->assertArrayHasKey( $cFileName, $thumbs, 'A fresh model must load the unlisted thumbnail from its row.' );
+			$this->assertTrue( $thumbs[ $cFileName ]->isOptimized(), 'A fresh model must see the unlisted thumbnail as optimised.' );
+		} finally {
+			remove_filter( 'shortpixel/image/unlisted_suffixes', $addSuffixes );
+			@unlink( $cPath );
+		}
+	}
+
+	/**
 	 * Lightweight variation: verifies the same end-to-end flow for the `_tl`
 	 * (top-left crop) suffix, confirming that all five Envira/Soliloquy
 	 * position suffixes work, not just `_c`.

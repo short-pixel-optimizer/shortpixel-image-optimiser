@@ -645,7 +645,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 							continue;
 						}
 
-						if ($size_data['width'] == $width && $size_data['height'] == $height && isset($wpImageSizes[$size_name])) {
+						if (isset($size_data['width'], $size_data['height']) && $size_data['width'] == $width && $size_data['height'] == $height && isset($wpImageSizes[$size_name])) {
 							$targetObj->setSizeDefinition($wpImageSizes[$size_name]);
 						}
 					}
@@ -994,10 +994,10 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$thumbnail->setMeta('compressionType', $compressionType);
 			$result = $thumbnail->handleOptimized($resultData, $args);
 
-			// Always update the WP meta - except for unlisted files.
-			if ($thumbnail->get('imageType') == self::IMAGE_TYPE_THUMB && $thumbnail->getMeta('file') === null) {
+			// Always update the WP meta - except for unlisted files. Only sizes WordPress already lists are written, so an entry without width, height and file is never created.
+			$size = $thumbnail->get('size');
+			if ($thumbnail->get('imageType') == self::IMAGE_TYPE_THUMB && $thumbnail->getMeta('file') === null && isset($wpmeta['sizes'][$size])) {
 
-				$size = $thumbnail->get('size');
 				if ($thumbnail->getMeta('resize') == true) {
 					$wpmeta['sizes'][$size]['width'] = $thumbnail->get('width');
 					$wpmeta['sizes'][$size]['height']  = $thumbnail->get('height');
@@ -1724,12 +1724,10 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 
 		// Load before removing meta.
 		$isConverted = $this->getMeta()->convertMeta()->isConverted();
-
 		$backupModel = $this->getBackupModel();
 
 
 		// If file is converted, the backup path can live somewhere else ( on the converted item ), so search in this context instead of imagemodel which will only look for same extension backups.
-
 		if (true === $this->getMeta()->convertMeta()->hasPlaceHolder()) {
 			$placeholderFile = $fs->getFile($this->getFileDir() . $this->getMeta()->convertMeta()->getReplacementImageBase() . '.jpg');
 			if (true === $placeholderFile->exists()) {
@@ -2726,6 +2724,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			if (isset($restored[$filebase])) {
 				$bool = true;  // this filebase already restored. In case of duplicate sizes.
 				$thumbObj->image_meta = new ImageThumbnailMeta();
+				$thumbObj->image_meta->file = $unlisted_file; // Keep the unlisted marker, so the thumbnail isn't taken for a WordPress size later on.
 			} elseif ($thumbObj->isRestorable()) {
 				$bool = $thumbObj->restore(); // resets metadata
 				$all_restored_ok = $all_restored_ok && $bool;
@@ -2739,7 +2738,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				//Log::addWarn('Thumbnail not restorable ' . $size,  $this->getReason('restorable'));
 			}
 
-			if ($unlisted_file === null) {
+			if ($unlisted_file === null && isset($wpmeta['sizes'][$size])) {
 
 				if ($is_resized) {
 					$wpmeta['sizes'][$size]['width'] = $thumbObj->get('width');

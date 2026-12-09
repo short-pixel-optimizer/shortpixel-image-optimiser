@@ -567,7 +567,10 @@ class MediaLibraryThumbnailModel extends \ShortPixel\Model\Image\ImageModel
 
 				$this->image_meta = $imageMeta;
 			} else {
+				// Keep the unlisted marker, so the thumbnail isn't taken for a WordPress size after the reset.
+				$unlisted_file = $this->getMeta('file');
 				$this->image_meta = new ImageThumbNailMeta();
+				$this->image_meta->file = $unlisted_file;
 			}
 		}
 
