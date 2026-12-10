@@ -31,8 +31,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
             </form>
       </div>
-  </div>
 <?php endif;  ?>
+  </div> <!-- / toolbar: closed on every tab, also when the search box is not shown -->
 
   <div class='pagination tablenav'>
 

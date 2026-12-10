@@ -98,3 +98,6 @@ $this->loadView('custom/part-othermedia-top');
 	<?php // view -> customerFolders
 
   $this->loadView('custom/part-othermedia-bottom');
+?>
+
+</div> <!-- wrap from othermedia-top -->
