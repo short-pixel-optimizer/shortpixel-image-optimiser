@@ -16,6 +16,10 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
       this.InitFolderSelector();
 			this.InitScanButtons();
       this.InitFileScreenAction();
+
+      // One listener for all folder results. Per-request {once} listeners break when several
+      // folder requests are in flight (bulk actions): the first response would trigger them all.
+      window.addEventListener('shortpixel.folder.HandleFolderResult', this.HandleFolderResult.bind(this));
   	}
 
     RenderItemView(e)
@@ -71,16 +75,14 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
         data.screen_action = 'refreshFolder';
         data.callback = 'shortpixel.folder.HandleFolderResult';
 
-        window.addEventListener('shortpixel.folder.HandleFolderResult', this.HandleFolderResult.bind(this), {'once':true});
-
         // AjaxRequest should return result, which will go through Handleresponse, then LoaditemView.
         this.processor.AjaxRequest(data);
     }
 
-    StopMonitoringFolder(id)
+    StopMonitoringFolder(id, skipConfirm)
     {
-
-       if (confirm(this.strings.removeFolderConfirm))
+       // Bulk remove asks once for all selected folders and passes skipConfirm.
+       if (true === skipConfirm || confirm(this.strings.removeFolderConfirm))
        {
          var data = {};
          data.id = id;
@@ -88,7 +90,6 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
          data.screen_action = 'removeCustomFolder';
          data.callback = 'shortpixel.folder.HandleFolderResult';
 
-         window.addEventListener('shortpixel.folder.HandleFolderResult', this.HandleFolderResult.bind(this), {'once':true});
          this.processor.AjaxRequest(data);
        }
     }
@@ -151,6 +152,17 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
        }
 
 			 this.CheckProcessorStart();
+
+       // Removing the last folders on a page leaves an empty list. Reload, so the page fills up
+       // again (and the pagination is right); past the last page the server shows the last page instead.
+       if (data.folder && data.folder.action == 'remove' && true == data.folder.is_done)
+       {
+          var remaining = document.querySelectorAll('.shortpixel-other-media .list-overview .item');
+          if (0 === remaining.length)
+          {
+             window.location.reload();
+          }
+       }
     }
 
 		InitScanButtons()
@@ -207,6 +219,28 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
        if (null !== bulkAction)
         bulkAction.addEventListener('click', this.BulkActionEvent.bind(this));
 
+       // Keep the select-all box in step with the rows, as on WP list tables. Delegated, so rows added later (new folders) are included.
+       document.addEventListener('change', this.SelectItemEvent.bind(this));
+    }
+
+    SelectItemEvent(event)
+    {
+       var target = event.target;
+       if (! target.matches || ! target.matches('input[name="select[]"]'))
+       {
+          return;
+       }
+
+       var selectAll = document.querySelector('input[name="select-all"]');
+       if (null === selectAll)
+       {
+          return;
+       }
+
+       var inputs = document.querySelectorAll('input[name="select[]"]');
+       var checked = document.querySelectorAll('input[name="select[]"]:checked');
+
+       selectAll.checked = (inputs.length > 0 && inputs.length === checked.length);
     }
 
     SelectAllItemsEvent(event)
@@ -232,9 +266,18 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
        var items = document.querySelectorAll('input[name="select[]"]:checked');
        var selectBox = document.querySelector('select[name="bulk-actions"]');
        var selectedAction = selectBox.options[selectBox.selectedIndex];
-       selectBox.selectedIndex = 0; // Return to default
-
        var actionValue = selectedAction.value;
+
+       if ('shortpixel-folder-remove' === actionValue && items.length > 0)
+       {
+          // Ask once for the whole selection; on cancel keep the selection and the chosen action.
+          if (false === confirm(this.strings.removeFoldersConfirm.replace('%d', items.length)))
+          {
+             return;
+          }
+       }
+
+       selectBox.selectedIndex = 0; // Return to default
 
 			  var bulkActions = []; 
 			  var bulkItems = []; 
@@ -321,6 +364,15 @@ class ShortPixelScreen extends ShortPixelScreenItemBase
 								actionPushed = true; 
 							}
 					break; 
+					// Folders screen
+					case 'shortpixel-folder-refresh':
+						bulkActions.push( this.AddDelayedAction('RefreshFolder', item_id) );
+						actionPushed = true;
+					break;
+					case 'shortpixel-folder-remove':
+						bulkActions.push( this.AddDelayedAction('StopMonitoringFolder', item_id, true) );
+						actionPushed = true;
+					break;
       }
 				if (false === actionPushed)
 				{

@@ -19,6 +19,7 @@ use ShortPixel\Controller\OtherMediaController as OtherMediaController;
 use ShortPixel\NextGenController as NextGenController;
 
 use ShortPixel\Controller\View\OtherMediaViewController;
+use ShortPixel\Controller\View\OtherMediaFolderViewController;
 use ShortPixel\Helper\InstallHelper as InstallHelper;
 use ShortPixel\Helper\UiHelper as UiHelper;
 
@@ -502,6 +503,8 @@ class ShortPixelPlugin {
 
 			add_action( 'load-media_page_wp-short-pixel-custom', array( OtherMediaViewController::getInstance(), 'addOtherMediaScreenOptions' ) );
 		    add_filter( 'set-screen-option', array( OtherMediaViewController::getInstance() , 'setScreenOption' ), 10, 3 );
+			add_action( 'load-media_page_wp-short-pixel-custom', array( OtherMediaFolderViewController::class, 'addScreenOptions' ) );
+			add_filter( 'set-screen-option', array( OtherMediaFolderViewController::class, 'setScreenOption' ), 10, 3 );
 		}
 
 		if ($this->env()->is_multisite)
@@ -825,6 +828,8 @@ class ShortPixelPlugin {
 	 $screen_localize_custom = array( // Custom Screen
 			'stopActionMessage' => __('Folder scan has stopped', 'shortpixel-image-optimiser'),
 			'removeFolderConfirm' => __('Remove this folder from Custom Media? Images that are already optimized stay optimized; the rest will no longer be tracked.', 'shortpixel-image-optimiser'),
+			/* translators: %d: number of selected folders */
+			'removeFoldersConfirm' => __('Remove %d folders from Custom Media? Images that are already optimized stay optimized; the rest will no longer be tracked.', 'shortpixel-image-optimiser'),
 		);
 
 	 $screen_localize_media = [ 
