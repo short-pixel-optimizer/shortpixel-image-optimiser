@@ -158,11 +158,19 @@ class OtherMediaViewController extends \ShortPixel\ViewController
        * Registers the "Items per page" screen option for the custom-media list screen.
        *
        * Hooked to the `load-{page_hook}` action by AdminController so the option
-       * appears in the Screen Options panel.
+       * appears in the Screen Options panel. The Folders tab shares the page
+       * hook but has its own option (OtherMediaFolderViewController::addScreenOptions()),
+       * so nothing is registered here when that tab is shown.
        *
        * @return void
        */
       public function addOtherMediaScreenOptions() {
+      // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
+      $part = isset( $_GET['part'] ) ? sanitize_text_field( wp_unslash( $_GET['part'] ) ) : '';
+      if ( OtherMediaFolderViewController::PART === $part ) {
+        return;
+      }
+
       add_screen_option( 'per_page', array(
         'label'   => __( 'Items per page', 'shortpixel-image-optimiser' ),
         'default' => 20,
@@ -230,32 +238,6 @@ class OtherMediaViewController extends \ShortPixel\ViewController
 
           return $items;
       }
-
-     /**
-      * Reads the user's stored screen-option value for items per page.
-      *
-      * Returns $default when get_user_option() is unavailable or when the
-      * stored value is zero or negative.
-      *
-      * @param string $option_name WordPress user option key.
-      * @param int    $default     Fallback items-per-page value. Default 20.
-      * @return int Number of items per page.
-      */
-     protected function loadScreenPerPageOption( $option_name, $default = 20 )
-    {
-      if ( ! function_exists( 'get_user_option' ) ) {
-          return $default;
-      }
-
-      $value = get_user_option( $option_name );
-      $value = intval( $value );
-
-      if ( $value > 0 ) {
-          return $value;
-      }
-
-      return $default;
-    }
 
       /**
        * Returns a map of folder_id to DirectoryOtherMediaModel for all items in the current page.

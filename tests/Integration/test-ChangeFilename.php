@@ -1328,22 +1328,13 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	}
 
 	/**
-	 * Pins a known defect ("an AI filename change breaks the image when the
-	 * name has .jpg in the middle"): Replacer2 derives the base URL with
-	 *     str_replace('.' . pathinfo($url, PATHINFO_EXTENSION), '', $url)
-	 * (build/shortpixel/replacer2/src/Replacer.php:145 and
-	 * src/Classes/Url.php:21), which removes EVERY ".jpg" in the URL, not only
-	 * the extension: ".../pic.jpg-edit.jpg" becomes ".../pic-edit", which
-	 * matches nothing in post_content. The files and _wp_attached_file are
-	 * renamed, but the posts keep the old URLs — the image is broken in the
-	 * post and in the editor. Normal names ("pic.jpg") are unaffected.
-	 *
-	 * @todo Suggested fix (in the replacer2 MODULE source, then rebuild — build/ is
-	 * generated): strip only the trailing extension, e.g.
-	 *     $base_url = preg_replace('/\.' . preg_quote($ext, '/') . '$/', '', $base_url);
-	 * When fixed, this test fails; flip it: the post content points at the renamed files.
+	 * A rename rewrites the post URLs when the name has ".jpg" in the middle
+	 * (".../pic.jpg-edit.jpg"). The Finder's LIKE fragment comes from
+	 * Replacer2's Setup::getSearchBase(), which strips only the trailing
+	 * extension, so the fragment is ".../pic.jpg-edit" and still matches the
+	 * main file and its thumbnails in post_content.
 	 */
-	public function test_pin_rename_leaves_post_urls_when_the_name_contains_the_extension_pinned_for_deferred_fix() {
+	public function test_rename_rewrites_post_urls_when_the_name_contains_the_extension() {
 		$this->_setRole( 'administrator' );
 		$tmp = trailingslashit( get_temp_dir() ) . 'pic' . strtolower( wp_generate_password( 4, false, false ) ) . '.jpg-edit.jpg';
 		copy( $this->fixturePath( 'fixture-small.jpg' ), $tmp );
@@ -1368,11 +1359,13 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$this->assertSame( $new_base . '.jpg', basename( get_attached_file( $attachment_id ) ), 'Sentinel: _wp_attached_file carries the new name.' );
 		$this->assertFileExists( get_attached_file( $attachment_id ), 'Sentinel: the renamed file exists.' );
 
-		// THE PIN: the post still points at the old, now-missing files.
+		// The post points at the renamed files, main file and thumbnail.
 		clean_post_cache( $post_id );
 		$content = get_post( $post_id )->post_content;
-		$this->assertStringContainsString( basename( $old_main ), $content, 'Pinned: fixed? The post now points at the renamed main file — flip this pin.' );
-		$this->assertStringNotContainsString( $new_base, $content, 'Pinned: no URL in the post was rewritten.' );
+		$this->assertStringNotContainsString( basename( $old_main ), $content, 'The old main file URL is gone from the post.' );
+		$this->assertStringNotContainsString( basename( $old_thumb ), $content, 'The old thumbnail URL is gone from the post.' );
+		$this->assertStringContainsString( $new_base . '.jpg', $content, 'The post points at the renamed main file.' );
+		$this->assertStringContainsString( $new_base . '-' , $content, 'The post points at the renamed thumbnail.' );
 	}
 
 	/**
@@ -1450,8 +1443,9 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	 * Regression — after a rename, the URL rewrite in post content must
 	 * invalidate the post cache.
 	 *
-	 * Replacer::doReplaceQuery() updates post_content with direct SQL; without
-	 * clean_post_cache() get_post() would keep serving the OLD content from the
+	 * Replacer2's Updater::updateRecord() updates post_content with direct SQL
+	 * and then calls clean_post_cache(); without that call get_post() would
+	 * keep serving the OLD content from the
 	 * object cache — on Redis / Memcached for every later request, so the
 	 * block editor would open old URLs (files already moved) and the next save
 	 * or autosave would write them back. The WP test framework's in-memory cache shows
@@ -1517,8 +1511,8 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	}
 
 	/**
-	 * After a rename, Replacer::handleMetaData() rewrites URLs in OPTIONS
-	 * (widgets, theme mods) with direct SQL and then drops the 'alloptions'
+	 * After a rename, Replacer2 rewrites URLs in OPTIONS (widgets, theme
+	 * mods) with direct SQL (Classes\Updater) and then drops the 'alloptions'
 	 * and 'notoptions' cache entries, so an autoloaded option read through
 	 * the object cache (Redis / Memcached) returns the new URL.
 	 */
@@ -1545,7 +1539,7 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	}
 
 	/**
-	 * After a rename, Replacer::handleMetaData() rewrites URLs in POSTMETA
+	 * After a rename, Replacer2 (Classes\Updater) rewrites URLs in POSTMETA
 	 * (page builders: Elementor, Breakdance… keep image URLs there) with
 	 * direct SQL and then drops the post's cache entry in 'post_meta', so a
 	 * read through the object cache (Redis / Memcached) returns the new URL.
@@ -1626,8 +1620,8 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	 * After a rename, a NON-autoloaded option that held the old URL is read
 	 * back with the new one. Such an option is cached under its own name in
 	 * the 'options' group, not in 'alloptions', so
-	 * Replacer::handleMetaData() (build/ replacer2) selects option_name with
-	 * each row and drops that key as well.
+	 * Replacer2's Finder (build/ replacer2) selects option_name with each
+	 * row, and the Updater drops that key as well.
 	 */
 	public function test_rename_refreshes_the_cached_non_autoloaded_option_with_the_new_url() {
 		$this->_setRole( 'administrator' );
@@ -1655,9 +1649,9 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	/**
 	 * When a rename rewrites the postmeta of more than one post, EVERY
 	 * post's 'post_meta' cache entry is dropped, not only the first one.
-	 * Replacer::handleMetaData() (build/ replacer2) keeps the owning-object
-	 * column name in its own variable and reads each row's object id from it,
-	 * so every row clears its own cache key (and never calls
+	 * Replacer2's Finder (build/ replacer2) selects the owning-object column
+	 * with each row and the Updater reads each row's object id from it, so
+	 * every row clears its own cache key (and never calls
 	 * wp_cache_delete(null, …), which WordPress reports as incorrect usage).
 	 * The second post is the one that would go stale if only the first row
 	 * were handled.
@@ -1692,7 +1686,7 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	}
 
 	/**
-	 * Replacer::handleMetaData() hands each postmeta row to the
+	 * Replacer2::replaceRecord() hands each postmeta row to the
 	 * 'shortpixel/replacer/load_meta_value' and save_meta_value filters with
 	 * its post_id. The Breakdance module's loadContent() needs it to load the
 	 * document tree (end-to-end tests in Compat/test-CompatBreakdance.php).

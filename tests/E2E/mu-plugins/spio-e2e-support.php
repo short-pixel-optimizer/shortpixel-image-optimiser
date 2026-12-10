@@ -224,6 +224,7 @@ function spio_e2e_register_routes() {
 	register_rest_route( $ns, '/mock/reset', $def + array( 'methods' => 'POST', 'callback' => 'spio_e2e_route_mock_reset' ) );
 	register_rest_route( $ns, '/mock/requests', $def + array( 'methods' => 'GET', 'callback' => 'spio_e2e_route_mock_requests' ) );
 	register_rest_route( $ns, '/hostile', $def + array( 'methods' => 'POST', 'callback' => 'spio_e2e_route_hostile' ) );
+	register_rest_route( $ns, '/wp-version', $def + array( 'methods' => 'GET', 'callback' => 'spio_e2e_route_wp_version' ) );
 }
 add_action( 'rest_api_init', 'spio_e2e_register_routes' );
 
@@ -362,6 +363,11 @@ function spio_e2e_route_settings( WP_REST_Request $request ) {
 /** The persisted spio_settings option — server-side truth for save round-trips. */
 function spio_e2e_route_get_settings( WP_REST_Request $request ) {
 	return rest_ensure_response( (array) get_option( 'spio_settings', array() ) );
+}
+
+/** The WordPress core version of the site, for specs whose expectation depends on it. */
+function spio_e2e_route_wp_version( WP_REST_Request $request ) {
+	return rest_ensure_response( array( 'version' => get_bloginfo( 'version' ) ) );
 }
 
 function spio_e2e_route_option( WP_REST_Request $request ) {

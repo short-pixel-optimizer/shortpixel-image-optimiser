@@ -74,6 +74,28 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		return $attachment_id;
 	}
 
+	/**
+	 * Create a post whose content is stored exactly as given.
+	 *
+	 * A post saved by a user without `unfiltered_html` goes through kses,
+	 * which rewrites the markup from WordPress 7.2 on (attributes reordered,
+	 * the slash of void elements dropped). Tests that compare post_content
+	 * byte for byte, or match the exact markup of an <img>, save the post as
+	 * an administrator so the stored content is the content they wrote. The
+	 * previous user is restored before the AI run.
+	 */
+	private function createPostWithExactContent( string $content ): int {
+		$previous_user = get_current_user_id();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$post_id = self::factory()->post->create( array( 'post_content' => $content ) );
+		wp_set_current_user( $previous_user );
+
+		// SENTINEL: the fixture is in the database as written.
+		$this->assertSame( $content, get_post( $post_id )->post_content, 'Sentinel: the post content is stored unchanged.' );
+
+		return $post_id;
+	}
+
 	private function enqueueAi( int $attachment_id ): object {
 		$imageModel = \wpSPIO()->filesystem()->getImage( $attachment_id, 'media' );
 		return ( new QueueController() )->addItemToQueue( $imageModel, array( 'action' => 'requestAlt' ) );
@@ -481,6 +503,30 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Undo restores only the fields that still hold the generated text: a
+	 * field the user edited after generation is user content and stays.
+	 */
+	public function test_undo_keeps_attachment_field_edited_after_generation() {
+		$attachment_id = $this->freshAttachment();
+
+		$this->enqueueAi( $attachment_id );
+		$this->runQueueUntilEmpty();
+		$this->assertSame( 'A mock ai caption.', get_post( $attachment_id )->post_excerpt, 'Precondition: AI caption was generated' );
+
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', 'Alt the user wrote' );
+
+		AiDataModel::flushModelCache( $attachment_id );
+		AiDataModel::getModelByAttachment( $attachment_id, 'media' )->revert();
+
+		$this->assertSame(
+			'Alt the user wrote',
+			get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			'revert() must leave an alt the user edited after generation alone'
+		);
+		$this->assertSame( '', get_post( $attachment_id )->post_excerpt, 'revert() still restores the untouched caption' );
+	}
+
+	/**
 	 * A requestAlt action submitted when no valid API key is configured must
 	 * not reach the AI API; processQueue() must return APIKEY_FAILED and the
 	 * alt text must remain empty.
@@ -660,19 +706,17 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	 * request, every image's in-content <img alt> must be updated in the
 	 * post that embeds it — not just the first image's post.
 	 *
-	 * If replacer2's Setup::getInstance() were a request-lifetime singleton,
-	 * its Url data would accumulate via addData() while Url::getBaseURL()
-	 * always returns data[0]: every AI item after the first would search
-	 * post_content for the FIRST item's URL, handleReplace()'s filename
-	 * filter would silently discard the found posts, and images 2..n would
-	 * keep alt="" in content forever (the aipostmeta row makes
-	 * isProcessable() false on re-runs). Setup::getInstance() returns a
-	 * FRESH instance per call, so each replaceImageAttributes() run searches
-	 * with its own image's base URL.
+	 * OptimizeAiController::replaceImageAttributes() creates a NEW Replacer2
+	 * for every call, so the LIKE fragment from Setup::getSearchBase() always
+	 * comes from this item's URL. Were the search base of an earlier item
+	 * reused (a Replacer2 or Setup shared for the whole request), every AI
+	 * item after the first would search post_content for the FIRST item's
+	 * URL, handleReplace()'s filename filter would silently discard the found
+	 * posts, and images 2..n would keep alt="" in content forever (the
+	 * aipostmeta row makes isProcessable() false on re-runs).
 	 *
-	 * FLIP-alert: if this fails with only the first post updated, the
-	 * Setup singleton (or equivalent shared Url state) has been
-	 * reintroduced in replacer2.
+	 * FLIP-alert: if this fails with only the first post updated, the search
+	 * state is shared between items again.
 	 */
 	public function test_bulk_ai_updates_in_content_alt_for_every_image_not_just_the_first() {
 		// Three attachments in one request — wp_unique_filename gives them
@@ -774,7 +818,7 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		$src = esc_url( wp_get_attachment_url( $id ) );
 
 		$original_content = '<p>Before</p><img src="' . $src . '" alt="editor wrote this" /><p>After</p>';
-		$post_id          = self::factory()->post->create( array( 'post_content' => $original_content ) );
+		$post_id          = $this->createPostWithExactContent( $original_content );
 
 		// GOTCHA: any freshImageModel()/resetPluginSingletons() recreates
 		// SettingsModel — flip the switch AFTER that would happen. Here we
@@ -1622,6 +1666,12 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		\wpSPIO()->settings()->ai_gen_caption     = 0;
 		\wpSPIO()->settings()->ai_content_replace = 'missing';
 
+		// The whole test runs as an administrator, like a run started from the
+		// admin screens: the AI run saves the post again, and a save by a user
+		// without `unfiltered_html` has kses rewrite the <img> markup (WordPress
+		// 7.2 on), which the exact pattern below would no longer match.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
 		$id   = $this->freshAttachment();
 		$meta = wp_get_attachment_metadata( $id );
 		$dir  = dirname( get_attached_file( $id ) );
@@ -1636,8 +1686,8 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 
 		$dedup_url  = $u['url'] . '/' . $dedup;
 		$normal_url = $u['url'] . '/' . $meta['sizes']['medium']['file'];
-		$post_id    = self::factory()->post->create(
-			array( 'post_content' => '<img src="' . esc_url( $dedup_url ) . '" alt="" /><img src="' . esc_url( $normal_url ) . '" alt="" />' )
+		$post_id    = $this->createPostWithExactContent(
+			'<img src="' . esc_url( $dedup_url ) . '" alt="" /><img src="' . esc_url( $normal_url ) . '" alt="" />'
 		);
 
 		$this->enqueueAi( $id );
@@ -1654,6 +1704,101 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 			$content,
 			'Pinned: fixed? The "-WxH-1" size now gets the AI alt — flip this pin.'
 		);
+	}
+
+	/**
+	 * Markup the next two tests put in a post next to the image: everything
+	 * here is legitimate content that kses removes for a user without the
+	 * `unfiltered_html` capability.
+	 */
+	private function contentKsesWouldStrip( string $src ): string {
+		return '<p>Intro</p><img src="' . $src . '" srcset="' . $src . ' 1x" alt="" />'
+			. '<iframe src="https://www.youtube.com/embed/abc" width="560" height="315"></iframe>'
+			. '<form action="/subscribe" method="post"><input type="email" name="email"><button>Go</button></form>'
+			. '<p>Outro</p>';
+	}
+
+	/**
+	 * Pins a known defect: an AI run without the `unfiltered_html` capability
+	 * strips content from every post it writes an alt into.
+	 *
+	 * handleReplace() saves the post through Replacer2's Updater::updatePost(),
+	 * which calls wp_update_post(). WordPress runs the whole post_content of
+	 * that save through kses when the current user lacks `unfiltered_html`, so
+	 * besides the alt change the post loses its iframes (embeds), forms and
+	 * inputs, scripts, inline SVG, <picture>/<source> and the srcset / sizes of
+	 * its images. That is the case for a run with no user (background
+	 * processing through cron, WP-CLI without --user), for every role below
+	 * super admin on multisite, and on sites that define
+	 * DISALLOW_UNFILTERED_HTML. Each post keeps a revision; Undo AI does not
+	 * bring the content back.
+	 *
+	 * @todo Suggested fix: do not let the save filter the content — suspend
+	 * the kses filters around wp_update_post() in Updater::updatePost()
+	 * (kses_remove_filters(), then kses_init() to put back what the current
+	 * user needs), or write post_content the way Updater::updateRecord() does.
+	 * When fixed, this test fails; flip it: the iframe, the form and the srcset
+	 * are still in the post, as in the administrator test below.
+	 */
+	public function test_ai_run_without_unfiltered_html_strips_other_content_from_the_post_pinned_for_deferred_fix() {
+		\wpSPIO()->settings()->ai_gen_caption     = 0;
+		\wpSPIO()->settings()->ai_content_replace = 'missing';
+
+		$id      = $this->freshAttachment();
+		$content = $this->contentKsesWouldStrip( esc_url( wp_get_attachment_url( $id ) ) );
+		// SENTINEL (inside the helper): the post is stored exactly as written.
+		$post_id = $this->createPostWithExactContent( $content );
+
+		// The run has no user, like background processing through cron.
+		wp_set_current_user( 0 );
+		// SENTINEL: this is the capability the defect depends on.
+		$this->assertFalse( current_user_can( 'unfiltered_html' ), 'Sentinel: the run has no unfiltered_html capability.' );
+
+		$this->enqueueAi( $id );
+		$this->runQueueUntilEmpty();
+		clean_post_cache( $post_id );
+		$after = get_post( $post_id )->post_content;
+
+		// SENTINEL: the run did save this post, and nothing but the save touched it.
+		$this->assertStringContainsString( 'alt="A mock ai alt text."', $after, 'Sentinel: the AI alt was written into the post.' );
+		$this->assertStringContainsString( '<p>Intro</p>', $after, 'Sentinel: the post was not emptied.' );
+		$this->assertStringContainsString( '<p>Outro</p>', $after, 'Sentinel: the post was not emptied.' );
+
+		// THE PIN: content that has nothing to do with the image is gone.
+		$this->assertStringNotContainsString( '<iframe', $after, 'Pinned: fixed? The iframe survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( '<form', $after, 'Pinned: fixed? The form survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( '<input', $after, 'Pinned: fixed? The input survives the AI run — flip this pin.' );
+		$this->assertStringNotContainsString( 'srcset=', $after, 'Pinned: fixed? The srcset survives the AI run — flip this pin.' );
+	}
+
+	/**
+	 * The same run started by an administrator (who has `unfiltered_html`)
+	 * changes the alt and nothing else: iframe, form and srcset stay. Shows
+	 * that the loss pinned above comes from the capability of the user the
+	 * run happens to have, not from the replacement itself.
+	 */
+	public function test_ai_run_as_administrator_keeps_other_content_of_the_post() {
+		\wpSPIO()->settings()->ai_gen_caption     = 0;
+		\wpSPIO()->settings()->ai_content_replace = 'missing';
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertTrue( current_user_can( 'unfiltered_html' ), 'Sentinel: the run has the unfiltered_html capability.' );
+
+		$id      = $this->freshAttachment();
+		$content = $this->contentKsesWouldStrip( esc_url( wp_get_attachment_url( $id ) ) );
+		$post_id = $this->createPostWithExactContent( $content );
+
+		$this->enqueueAi( $id );
+		$this->runQueueUntilEmpty();
+		clean_post_cache( $post_id );
+		$after = get_post( $post_id )->post_content;
+
+		// SENTINEL: the run did save this post.
+		$this->assertStringContainsString( 'alt="A mock ai alt text."', $after, 'Sentinel: the AI alt was written into the post.' );
+
+		$this->assertStringContainsString( '<iframe src="https://www.youtube.com/embed/abc" width="560" height="315"></iframe>', $after );
+		$this->assertStringContainsString( '<form action="/subscribe" method="post"><input type="email" name="email"><button>Go</button></form>', $after );
+		$this->assertStringContainsString( 'srcset=', $after );
 	}
 
 	/**

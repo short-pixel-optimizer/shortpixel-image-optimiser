@@ -1978,6 +1978,72 @@ class MediaLibraryModelTest extends WP_UnitTestCase {
 	}
 
 	/*
+	 * handleOptimized — malformed payload (missing `files` or `data` key).
+	 *
+	 * The method needs both keys: `files` holds the per-size results and
+	 * `data` holds the `sizes` map it walks. When either is missing it
+	 * returns false straight away, so OptimizeController marks the item as
+	 * failed. Nothing is saved: no SPIO meta, no _wp_attachment_metadata
+	 * rewrite, and no thumbnail is marked optimized. Carrying on would
+	 * report an item as optimized when no result was applied.
+	 */
+
+	/**
+	 * Builds a well-formed payload for a real attachment with registered
+	 * thumbnails, removes one key, and asserts the early-exit contract.
+	 * Everything except the removed key is valid, so only that key can stop
+	 * the method.
+	 *
+	 * @param string $missing The key to remove: `files` or `data`.
+	 */
+	private function assertHandleOptimizedRejectsPayloadWithout( string $missing ): void {
+		$settings               = \wpSPIO()->settings();
+		$savedBackup            = $settings->backupImages;
+		$settings->backupImages = false; // keep the apply path off the filesystem
+
+		try {
+			list( $model, $thumbs ) = $this->makeModelWithRegisteredThumbs();
+			$payload                = $this->makeThumbResultPayload( $thumbs, false );
+			unset( $payload[ $missing ] );
+
+			$attachId     = $model->get( 'id' );
+			$wpmetaBefore = get_post_meta( $attachId, '_wp_attachment_metadata', true );
+
+			// Sentinel: a real wp meta to compare against, and nothing optimized
+			// going in, so the assertions below cannot pass on an empty fixture.
+			$this->assertIsArray( $wpmetaBefore );
+			$this->assertArrayHasKey( 'sizes', $wpmetaBefore );
+			$this->assertArrayNotHasKey( $missing, $payload );
+			foreach ( $thumbs as $thumb ) {
+				$this->assertFalse( $thumb->isOptimized() );
+			}
+
+			$result = $model->handleOptimized( $payload );
+
+			$this->assertFalse( $result, "handleOptimized must return false when the payload has no `$missing` key" );
+			$this->assertSame(
+				$wpmetaBefore,
+				get_post_meta( $attachId, '_wp_attachment_metadata', true ),
+				"_wp_attachment_metadata must not be rewritten when the payload has no `$missing` key"
+			);
+			$this->assertFalse( $model->isOptimized(), 'Main image must not be marked optimized' );
+			foreach ( $thumbs as $sizeName => $thumb ) {
+				$this->assertFalse( $thumb->isOptimized(), "Thumbnail $sizeName must not be marked optimized" );
+			}
+		} finally {
+			$settings->backupImages = $savedBackup;
+		}
+	}
+
+	public function test_handleOptimized_returns_false_when_payload_lacks_files_key() {
+		$this->assertHandleOptimizedRejectsPayloadWithout( 'files' );
+	}
+
+	public function test_handleOptimized_returns_false_when_payload_lacks_data_key() {
+		$this->assertHandleOptimizedRejectsPayloadWithout( 'data' );
+	}
+
+	/*
 	 * addUnlisted — the per-request `$unlistedChecked` memo.
 	 *
 	 * addUnlisted() records the attachment ID in a static list and returns

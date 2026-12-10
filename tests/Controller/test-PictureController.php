@@ -303,51 +303,253 @@ class PictureControllerTest extends WP_UnitTestCase {
 	// -------------------------------------------------------------------------
 
 	/**
-	 * A single inline style url() produces one structured match entry.
+	 * Returns a PictureController whose convertInlineStyle() records the
+	 * entries testInlineStyle() hands it instead of touching the filesystem.
+	 *
+	 * @return PictureController Instance with a public $captured array (null until called).
+	 */
+	private function capturingController(): PictureController {
+		return new class() extends PictureController {
+			/** @var array|null Entries passed to convertInlineStyle(). */
+			public $captured = null;
+
+			public function __construct() {}
+
+			protected function convertInlineStyle( $matches, $content ) {
+				$this->captured = $matches;
+				return $content;
+			}
+		};
+	}
+
+	/**
+	 * A single inline style url() produces one entry with the full url( … )
+	 * text as 'item', the bare URL as 'url' and 'quoted' false.
 	 */
 	public function test_testInlineStyle_detects_single_url() {
-		// Directly validate the regex used by testInlineStyle rather than calling
-		// the full method (which would call convertInlineStyle → filesystem).
-		$pattern = '/(url\(.*?\))(.*?)(?:;|\"|\')/is';
+		$ctrl    = $this->capturingController();
 		$content = '<div style="background: url(https://example.com/bg.jpg);"></div>';
 
-		preg_match_all( $pattern, $content, $matches );
+		$result = $this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
 
-		$this->assertCount( 1, $matches[1] );
-		$this->assertStringContainsString( 'url(', $matches[1][0] );
+		$this->assertSame( $content, $result );
+		$this->assertSame(
+			array( array( 'item' => 'url(https://example.com/bg.jpg)', 'url' => 'https://example.com/bg.jpg', 'quoted' => false ) ),
+			$ctrl->captured
+		);
 	}
 
 	/**
-	 * Multiple url() declarations produce multiple match entries.
+	 * Multiple url() declarations produce one entry each, duplicates once.
 	 */
 	public function test_testInlineStyle_detects_multiple_urls() {
-		$pattern = '/(url\(.*?\))(.*?)(?:;|\"|\')/is';
-		$content = '<style>.a { background: url(a.jpg); } .b { background: url(b.jpg); }</style>';
+		$ctrl    = $this->capturingController();
+		$content = '<style>.a { background: url(a.jpg); } .b { background: url(b.jpg); } .c { background: url(a.jpg); }</style>';
 
-		preg_match_all( $pattern, $content, $matches );
+		$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
 
-		$this->assertGreaterThanOrEqual( 2, count( $matches[1] ) );
+		$this->assertSame( array( 'a.jpg', 'b.jpg' ), array_column( $ctrl->captured, 'url' ) );
 	}
 
 	/**
-	 * The pattern matches url() when the closing quote of a style="" attribute
-	 * serves as the terminator — this is by design (the pattern accepts " as a
-	 * terminator to handle inline style attributes).
-	 *
-	 * Note: the original test comment assumed no terminator existed, but the
-	 * attribute closing `"` in `style="...url(bg.jpg)"` IS the terminator the
-	 * pattern seeks.  The correct assertion is that ONE match is found.
+	 * One pair of wrapping quotes and surrounding whitespace are removed from
+	 * the URL; 'item' keeps the text as written so str_replace() finds it,
+	 * and 'quoted' records whether the quotes were there.
 	 */
-	public function test_testInlineStyle_matches_url_terminated_by_attribute_quote() {
-		$pattern = '/(url\(.*?\))(.*?)(?:;|\"|\')/is';
-		// The closing " of the style attribute acts as the terminator after url().
-		$content = '<div style="background-image: url(bg.jpg)">';
+	public function test_testInlineStyle_strips_wrapping_quotes_and_whitespace() {
+		$ctrl    = $this->capturingController();
+		$content = "<style>.a{background:url('a.jpg')} .b{background:url( \"b.png\" )} .c{background:url(\n c.gif\n)}</style>";
 
-		preg_match_all( $pattern, $content, $matches );
+		$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
 
-		// One match: url(bg.jpg) terminated by the closing " of the attribute.
-		$this->assertCount( 1, $matches[1] );
-		$this->assertStringContainsString( 'url(bg.jpg)', $matches[1][0] );
+		$this->assertSame(
+			array(
+				array( 'item' => "url('a.jpg')", 'url' => 'a.jpg', 'quoted' => true ),
+				array( 'item' => 'url( "b.png" )', 'url' => 'b.png', 'quoted' => true ),
+				array( 'item' => "url(\n c.gif\n)", 'url' => 'c.gif', 'quoted' => false ),
+			),
+			$ctrl->captured
+		);
+	}
+
+	/**
+	 * A url( that is not closed before a quote or tag boundary is not
+	 * matched, and URLs that still contain whitespace (any whitespace when
+	 * unquoted, anything but a plain space when quoted), quotes, angle
+	 * brackets or a backslash are rejected, so convertInlineStyle() is never
+	 * called.
+	 */
+	public function test_testInlineStyle_rejects_values_crossing_markup() {
+		$ctrl    = $this->capturingController();
+		$content = "<abbr title=\"url(\n\">x</abbr><code>url(a b.jpg) url('a\"b.jpg') url(a\\\\b.jpg) url('a\tb.jpg') url(\"a\nb.jpg\")</code>";
+
+		$result = $this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
+
+		$this->assertSame( $content, $result );
+		$this->assertNull( $ctrl->captured );
+	}
+
+	/**
+	 * The url( value of the attribute with the payload from a comment does
+	 * not merge with a later url( value: the markup between them survives and
+	 * the attacker text stays inside <code>, while the real image url is
+	 * still converted to its .webp sibling.
+	 */
+	public function test_testInlineStyle_does_not_delete_markup_between_two_urls() {
+		$upload = wp_upload_dir();
+		$dir    = trailingslashit( $upload['path'] );
+		$base   = trailingslashit( $upload['url'] );
+		$name   = 'sp-inline-xss-' . wp_generate_password( 8, false );
+		$png    = $dir . $name . '.png';
+		$webp   = $dir . $name . '.webp';
+
+		wp_mkdir_p( $dir );
+		file_put_contents( $png, 'png' );
+		file_put_contents( $webp, 'webp' );
+
+		try {
+			$imgUrl  = $base . $name . '.png';
+			$payload = "<abbr title=\"url(\n\">x</abbr><code>url(" . $imgUrl . ')" style=display:block onfocus=alert(1) x=</code>';
+			$content = '<p>' . $payload . '</p><div style="background:url(' . $imgUrl . ')"></div>';
+
+			$ctrl   = $this->freshController();
+			$result = $this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
+
+			$this->assertStringContainsString( "<abbr title=\"url(\n\">x</abbr><code>", $result );
+			$this->assertStringContainsString( '" style=display:block onfocus=alert(1) x=</code>', $result );
+			$this->assertStringContainsString( 'url(' . $base . $name . '.webp)"', $result );
+			$this->assertStringNotContainsString( 'url(' . $imgUrl . ')', $result );
+		} finally {
+			@unlink( $png );
+			@unlink( $webp );
+		}
+	}
+
+	/**
+	 * A quoted value with a plain space in the file name is accepted.
+	 */
+	public function test_testInlineStyle_accepts_space_in_quoted_value() {
+		$ctrl    = $this->capturingController();
+		$content = "<div style=\"background:url('/uploads/my photo.jpg')\"></div>";
+
+		$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) );
+
+		$this->assertSame(
+			array( array( 'item' => "url('/uploads/my photo.jpg')", 'url' => '/uploads/my photo.jpg', 'quoted' => true ) ),
+			$ctrl->captured
+		);
+	}
+
+	/**
+	 * Stages a .png with a .webp sibling in the uploads dir, runs $callback
+	 * with (base url, file name without extension) and removes both files.
+	 *
+	 * @param string   $name     File name without extension.
+	 * @param callable $callback Receives the uploads base url and $name.
+	 */
+	private function withWebpSibling( string $name, callable $callback ): void {
+		$upload = wp_upload_dir();
+		$dir    = trailingslashit( $upload['path'] );
+		$png    = $dir . $name . '.png';
+		$webp   = $dir . $name . '.webp';
+
+		wp_mkdir_p( $dir );
+		file_put_contents( $png, 'png' );
+		file_put_contents( $webp, 'webp' );
+
+		try {
+			$callback( trailingslashit( $upload['url'] ), $name );
+		} finally {
+			@unlink( $png );
+			@unlink( $webp );
+		}
+	}
+
+	/**
+	 * When the quotes of url( "…" ) are also the HTML attribute delimiters,
+	 * the conversion keeps them: only the URL changes, so the attribute still
+	 * ends where it did and the text after it does not become an attribute.
+	 * Holds for double and single quotes.
+	 */
+	public function test_convertInlineStyle_keeps_quotes_that_delimit_the_attribute() {
+		$this->withWebpSibling(
+			'sp-inline-quote-' . wp_generate_password( 8, false ),
+			function ( $base, $name ) {
+				$imgUrl = $base . $name . '.png';
+				$webp   = $base . $name . '.webp';
+				$ctrl   = $this->freshController();
+
+				$double = '<abbr title="url(" ' . $imgUrl . ' ")>TEXT" onfocus=alert(1) x=">x</abbr>';
+				$this->assertSame(
+					'<abbr title="url(" ' . $webp . ' ")>TEXT" onfocus=alert(1) x=">x</abbr>',
+					$this->invokePrivate( $ctrl, 'testInlineStyle', array( $double ) )
+				);
+
+				$single = "<abbr title='url(' " . $imgUrl . " ')>TEXT' onfocus=alert(1) x='>x</abbr>";
+				$this->assertSame(
+					"<abbr title='url(' " . $webp . " ')>TEXT' onfocus=alert(1) x='>x</abbr>",
+					$this->invokePrivate( $ctrl, 'testInlineStyle', array( $single ) )
+				);
+			}
+		);
+	}
+
+	/**
+	 * A quoted url() keeps its quotes and whitespace; only the URL becomes
+	 * the .webp one.
+	 */
+	public function test_convertInlineStyle_keeps_quoted_shape() {
+		$this->withWebpSibling(
+			'sp-inline-shape-' . wp_generate_password( 8, false ),
+			function ( $base, $name ) {
+				$ctrl    = $this->freshController();
+				$content = "<div style=\"background:url( '" . $base . $name . ".png' )\"></div>";
+
+				$this->assertSame(
+					"<div style=\"background:url( '" . $base . $name . ".webp' )\"></div>",
+					$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) )
+				);
+			}
+		);
+	}
+
+	/**
+	 * A quoted file name with spaces and parentheses is converted; inside
+	 * quotes those characters stay as they are.
+	 */
+	public function test_convertInlineStyle_converts_quoted_name_with_space_and_parens() {
+		$this->withWebpSibling(
+			'sp inline (' . wp_generate_password( 8, false ) . ')',
+			function ( $base, $name ) {
+				$ctrl    = $this->freshController();
+				$content = '<div style="background:url(\'' . $base . $name . '.png\')"></div>';
+
+				$this->assertSame(
+					'<div style="background:url(\'' . $base . $name . '.webp\')"></div>',
+					$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) )
+				);
+			}
+		);
+	}
+
+	/**
+	 * An unquoted file name with parentheses is converted with the
+	 * parentheses percent-encoded, so they cannot end the url( token.
+	 */
+	public function test_convertInlineStyle_encodes_parens_in_unquoted_value() {
+		$this->withWebpSibling(
+			'sp-inline-(' . wp_generate_password( 8, false ) . ')',
+			function ( $base, $name ) {
+				$ctrl    = $this->freshController();
+				$content = '<div style="background:url(' . $base . $name . '.png)"></div>';
+				$encoded = str_replace( array( '(', ')' ), array( '%28', '%29' ), $name );
+
+				$this->assertSame(
+					'<div style="background:url(' . $base . $encoded . '.webp)"></div>',
+					$this->invokePrivate( $ctrl, 'testInlineStyle', array( $content ) )
+				);
+			}
+		);
 	}
 
 	/**

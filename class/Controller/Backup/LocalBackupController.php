@@ -54,6 +54,16 @@ class LocalBackupController extends BackupController
      * avoids accidental deletion of the boundary month due to directory-based
      * matching; see getPeriodAr()).
      *
+     * DirectoryModel::getSubDirectories() answers false when a folder does not
+     * exist or cannot be read (no backup made yet, folder removed), so its
+     * answer is checked before it is looped over: for the base folder the walk
+     * stops after the root files are checked, for a year folder only the month
+     * check is skipped.
+     *
+     * A year folder is only touched when its resolved path lies inside the
+     * backup root (see isInBackupFolder()): getSubDirectories() follows
+     * symlinks, and a linked year folder can point at the originals.
+     *
      * @return false|void False when the period setting is invalid; void on completion.
      */
     protected function autoRemoveBackups()
@@ -70,8 +80,6 @@ class LocalBackupController extends BackupController
          $backupBaseDir = $this->getBackupBaseDirectory();
          $rootBackupDir = $fs->getDirectory(SHORTPIXEL_BACKUP_FOLDER);
 
-         $backupSubdirs = $backupBaseDir->getSubDirectories();
-
          $period = $this->getPeriodAr();
 
          if (false === is_array($period))
@@ -84,18 +92,45 @@ class LocalBackupController extends BackupController
          // Check all files in the root backupdir (in case of uploads in root)
          $this->checkFilesinDirectory($rootBackupDir, $period['date']);
 
+         $backupSubdirs = $backupBaseDir->getSubDirectories();
+         if (false === is_array($backupSubdirs))
+         {
+            return;
+         }
+
          // @todo Rtturned date formats are string, so === compare can't happen if other is intval. Perhaps
          foreach($backupSubdirs as $dir)
          {
             $dirName = $dir->getName();
-            if (strlen($dirName) === 4 && $dirName < $period['year'])
+            if (strlen($dirName) !== 4)
             {
-                Log::addInfo('Automatic Backup Removal, removing dir: ', $dir->getPath());
-                $dir->recursiveDelete();
+                continue;
             }
-            elseif(strlen($dirName) === 4 && $period['year'] === $dirName)
+
+            if (! $this->isInBackupFolder($dir))
             {
-                $this->checkRemoveMonth($dir->getSubDirectories(), $period['month']);
+                Log::addWarn('Automatic Backup Removal, skipping folder outside the backup folder: ', $dir->getPath());
+                continue;
+            }
+
+            if ($dirName < $period['year'])
+            {
+                if (true === $dir->recursiveDelete())
+                {
+                    Log::addInfo('Automatic Backup Removal, removed dir: ', $dir->getPath());
+                }
+                else
+                {
+                    Log::addWarn('Automatic Backup Removal of dir failed for ', $dir->getPath());
+                }
+            }
+            elseif($period['year'] === $dirName)
+            {
+                $monthDirs = $dir->getSubDirectories();
+                if (is_array($monthDirs))
+                {
+                    $this->checkRemoveMonth($monthDirs, $period['month']);
+                }
                 $this->checkFilesinDirectory($dir, $period['date']);
             }
          }
@@ -110,6 +145,13 @@ class LocalBackupController extends BackupController
      * correctly for zero-padded two-digit month strings ('01'–'12') but
      * would be unreliable for arbitrary strings.
      *
+     * A month folder holds backup files only, so its files are removed first
+     * and then the folder itself, with a plain rmdir(), once it is empty. The
+     * walk does not descend: an unexpected subfolder or symlinked folder
+     * keeps the month in place, with a warning in the log, and a month folder
+     * whose resolved path lies outside the backup root (a symlink) is not
+     * touched at all.
+     *
      * @param DirectoryModel[] $subdirs Month-level directory objects (names expected to be 'MM').
      * @param string           $month   Zero-padded cutoff month, e.g. '03'.
      * @return void
@@ -123,11 +165,68 @@ class LocalBackupController extends BackupController
              // Every month number that is lower (older) than month
              if (strlen($name) == 2 && $name < $month)
              {
-                $subdir->delete();
-                 Log::addInfo('Automatic Backup Removal of month, removing ', $subdir->getPath());
+                if (! $this->isInBackupFolder($subdir))
+                {
+                    Log::addWarn('Automatic Backup Removal, skipping month outside the backup folder: ', $subdir->getPath());
+                    continue;
+                }
+                $this->removeMonthDirectory($subdir);
              }
 
         }
+    }
+
+    /**
+     * Remove the files of a month folder, then the folder when it is empty.
+     *
+     * @param DirectoryModel $directory The month folder.
+     * @return bool True when the folder is gone.
+     */
+    private function removeMonthDirectory(DirectoryModel $directory)
+    {
+        $files = $directory->getFiles();
+        if (is_array($files))
+        {
+            foreach($files as $fileObj)
+            {
+                $fileObj->delete();
+            }
+        }
+
+        if (! $directory->isEmpty())
+        {
+            Log::addWarn('Automatic Backup Removal of month, folder is not empty and is kept: ', $directory->getPath());
+            return false;
+        }
+
+        if (! $directory->delete())
+        {
+            Log::addWarn('Automatic Backup Removal of month failed for ', $directory->getPath());
+            return false;
+        }
+
+        Log::addInfo('Automatic Backup Removal of month, removed ', $directory->getPath());
+        return true;
+    }
+
+    /**
+     * Whether a folder lies inside the backup root, compared on resolved
+     * paths: getSubDirectories() answers resolved paths, and the backup
+     * root itself may legitimately be a symlink.
+     *
+     * @param DirectoryModel $directory
+     * @return bool
+     */
+    private function isInBackupFolder(DirectoryModel $directory)
+    {
+        $backupRoot = realpath(SHORTPIXEL_BACKUP_FOLDER);
+        if (false === $backupRoot)
+        {
+            return false;
+        }
+
+        $root = \wpSPIO()->filesystem()->getDirectory($backupRoot);
+        return $directory->isSubFolderOf($root);
     }
 
     /**

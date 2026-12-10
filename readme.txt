@@ -2,9 +2,9 @@
 Contributors: ShortPixel
 Tags: convert webp, optimize images, image optimization, resize, compress images
 Requires at least: 5.9.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 6.6.2
+Stable tag: 6.6.3
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -458,6 +458,42 @@ Disable the feedback survey when the plugin is deactivated:
 14. Check other optimized images' status - themes or other plugins' images. (Media>Other Media)
 
 == Changelog ==
+= 6.6.3 =
+
+🗂️ The Custom Media & Compatibility Update
+
+Release Date: December 10, 2026
+
+✨ New Features
+
+* Bulk Actions for Custom Media Folders: On the Folders tab of Custom Media you can now select several folders and refresh or remove them in one go.
+
+⚙️ Improvements
+
+* Custom Media Folders List: The Folders tab now has its own "Folders per page" option in Screen Options, and the list reloads by itself after the last folder on a page is removed.
+* Media File Renamer Compatibility: When an optimized image is renamed with Media File Renamer, or the rename is undone, its backups, WebP/AVIF versions and optimization data now follow the new file name. This also fixes a fatal error that could stop the rename.
+* Credits Check During Connection Problems: When our servers cannot be reached, the plugin now keeps the last known credits and makes a single attempt instead of several, and only one request checks the credits at a time.
+* Replacing Images That Have AI SEO Data: When an image is replaced with Enable Media Replace, the AI SEO data generated for the old image is removed first, so the new image can get its own. Undoing the AI SEO data now keeps the fields you edited yourself after the generation.
+
+🔒 Security
+
+* XSS Fix: Hardened the rewriting of CSS background images in the front-end WebP/AVIF delivery via the <PICTURE> tag (Global mode) and in the CDN delivery, so that the surrounding page markup can no longer be altered. This prevents a potential unauthenticated stored cross-site scripting issue through comments, safely disclosed by the PatchStack team.
+* XSS Fix: When image URLs are updated in your content (after renaming, converting or restoring an image), escaped characters in the existing content are now kept exactly as they were stored. This prevents a potential authenticated (Subscriber+) stored cross-site scripting issue through the "Change Filename" action, safely disclosed by the Wordfence team.
+* Safer URL Updates in the Database: Further hardened the way serialized data is handled when image URLs are updated after renaming, converting or restoring an image.
+
+🛠️ Fixes
+
+* Automatic Backup Cleanup: The backups of older months are now removed as expected (their folders were left behind with a PHP warning), and a missing backup folder no longer causes a warning.
+* Image Editor with Smart Backup: Fixed a fatal error when opening a large (scaled) image in the WordPress image editor with Smart backup enabled.
+* Unlisted Thumbnails After Restore: Restoring an image and optimizing it again could write invalid entries into the image metadata and cause unlisted thumbnails to be optimized a second time. This no longer happens.
+* Inline Background Images: Background images with parentheses or spaces in the file name are now delivered as WebP/AVIF via the <PICTURE> tag delivery.
+* Multisite Network Settings: With the network settings applied to all sites, the plugin's update routine no longer runs again on every admin page of a sub-site.
+* Custom Media Page Layout: Fixed the page structure of the Folders and Scan tabs, where the WordPress footer text could be displayed over a long list of folders or scan results.
+* PHP Warnings: Fixed the warnings shown for images with an empty srcset entry on the front end, when requesting a new API key from the settings, and when an incomplete answer was received for an image.
+* Other Fixes: Several smaller fixes for the processing queue and the settings screens.
+
+Update now for easier Custom Media management and more reliable backups! 🚀
+
 = 6.6.2 =
 
 🧱 The Page Builders & Reliability Update

@@ -18,7 +18,7 @@
  * @package Shortpixel_Image_Optimiser
  */
 
-use ShortPixel\Replacer\Replacer;
+use ShortPixel\Replacer\Replacer2;
 
 class ReplacerTest extends WP_UnitTestCase {
 
@@ -26,7 +26,7 @@ class ReplacerTest extends WP_UnitTestCase {
 	private const NEW_URL = 'http://example.org/wp-content/uploads/new-image.jpg';
 
 	private function replaceContent( $content, bool $strict_check = true ) {
-		return Replacer::getInstance()->replaceContent(
+		return ( new Replacer2( 'spio' ) )->replaceContent(
 			$content,
 			array( self::OLD_URL ),
 			array( self::NEW_URL ),
@@ -200,7 +200,7 @@ class ReplacerTest extends WP_UnitTestCase {
 	 * value is JSON: that branch only re-encodes the JSON. No object can
 	 * result from it (the output is JSON text), but the stored value loses a
 	 * layer, so the owning plugin's own unserialize() fails.
-	 * @todo In the replacer2 module source, Replacer::replaceContent():
+	 * @todo In the replacer2 module source, Replacer2::replaceContent():
 	 *       after the JSON re-encode, also serialize() the result when this
 	 *       call unserialized the value.
 	 * When fixed, this test fails; flip it: the result is still serialized
@@ -267,7 +267,7 @@ class ReplacerTest extends WP_UnitTestCase {
 	 * A nested JSON string that carries the URL is replaced inside and
 	 * stored back as a JSON string.
 	 *
-	 * @todo Replacer::replaceContent() (build/ replacer2) decides whether a
+	 * @todo Replacer2::replaceContent() (build/ replacer2) decides whether a
 	 *       decoded JSON value changed with `$content !== $decoded_previous_content`,
 	 *       but both hold the SAME object: the loop below rewrites the decoded
 	 *       objects in place, so the check sees no change and the original
@@ -375,11 +375,11 @@ class ReplacerTest extends WP_UnitTestCase {
 			)
 		);
 
-		$replacer = Replacer::getInstance();
-		$replacer->setSource( $base . 'src.jpg' );
-		$replacer->setTarget( $base . 'tgt.jpg' );
-		$replacer->setSourceMeta( $source_meta );
-		$replacer->setTargetMeta( $target_meta );
+		$replacer = new Replacer2( 'spio' );
+		$replacer->Setup()->search()->setUrl( $base . 'src.jpg' );
+		$replacer->Setup()->search()->setMetaData( $source_meta );
+		$replacer->Setup()->replace()->setUrl( $base . 'tgt.jpg' );
+		$replacer->Setup()->replace()->setMetaData( $target_meta );
 		$updated = $replacer->replace();
 
 		$this->assertIsInt( $updated, 'Sentinel: replace() ran instead of returning errors.' );

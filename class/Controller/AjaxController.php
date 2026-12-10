@@ -1391,6 +1391,8 @@ class AjaxController
 		$id = $data['id'];
 		$type = $data['type'];	
 
+		$imageModel = $this->getMediaItem($id, $type);
+		$this->checkImageAccess($imageModel);
 		
 		$newFileName = isset($_POST['newFileName']) ? sanitize_file_name($_POST['newFileName']) : false; 
 
@@ -1416,9 +1418,7 @@ class AjaxController
 		 	$this->send((object) $result_json);
 		}
 
-		$imageModel = $this->getMediaItem($id, $type);
-		$this->checkImageAccess($imageModel);
-		
+	
 		$queueItem = new QueueItem(['imageModel' => $imageModel]);
 
 		$apiController =  $queueItem->getApiController('requestAlt');
@@ -1744,6 +1744,13 @@ class AjaxController
 	 * - `$json->custom->stats` object  Updated custom queue statistics.
 	 * - `$json->total`         object  Aggregate totals.
 	 * - `$json->status`        bool    true.
+	 *
+	 * @todo On multisite with the network settings override enabled, the
+	 *       settings written here go to the per-site option while every read
+	 *       returns the network value, so the bulk selection is silently
+	 *       ignored. Show these options locked to the network values and
+	 *       skip the write, or mark the bulk keys `site_only` in
+	 *       SettingsModel.
 	 *
 	 * @param \stdClass $json JSON accumulator object.
 	 * @param array     $data Dispatch data array (unused).

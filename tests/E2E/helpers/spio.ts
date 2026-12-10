@@ -147,6 +147,17 @@ export class SpioSupport {
 		return this.get('settings');
 	}
 
+	/**
+	 * True when the site's WordPress core is at least `major.minor`
+	 * (for example `wpAtLeast(7, 2)`), for expectations that follow a
+	 * change in core behaviour.
+	 */
+	async wpAtLeast(major: number, minor: number): Promise<boolean> {
+		const { version } = await this.get<{ version: string }>('wp-version');
+		const [siteMajor, siteMinor] = version.split('.').map((part) => parseInt(part, 10) || 0);
+		return siteMajor > major || (siteMajor === major && siteMinor >= minor);
+	}
+
 	/** update_option(name, value). */
 	setOption(name: string, value: unknown): Promise<{ ok: boolean }> {
 		return this.post('option', { name, value });

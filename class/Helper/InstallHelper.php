@@ -14,6 +14,7 @@ use ShortPixel\Controller\FileSystemController as FileSystemController;
 use ShortPixel\Controller\AdminNoticesController as AdminNoticesController;
 use ShortPixel\Controller\StatsController as StatsController;
 use ShortPixel\Controller\ApiKeyController as ApiKeyController;
+use ShortPixel\Controller\QuotaController as QuotaController;
 use ShortPixel\Notices\NoticeController as Notices;
 use ShortPixel\Helper\UtilHelper as UtilHelper;
 
@@ -62,6 +63,10 @@ class InstallHelper
 		// Fresh install only (no settings stored yet): remove EXIF by default, as the
 		// setting recommends. Not done via the SettingsModel default, because unsaved
 		// settings fall back to the default at read time and existing sites would flip.
+		// @todo On multisite with the network settings override enabled this per-site
+		// value is never read: the site gets the network value, which is the model
+		// default (keep EXIF) when the network option holds no `exif` key. Apply the
+		// fresh-install default to the network option as well.
 		if (false === get_option('spio_settings', false)) {
 			$settings->exif = 0;
 		}
@@ -143,7 +148,8 @@ class InstallHelper
 		delete_transient('bulk-secret');
 		delete_transient('othermedia_refresh_folder_delay');
 		delete_transient('avif_server_check');
-		delete_transient('quotaData');
+		delete_transient(QuotaController::CACHE_NAME);
+		delete_option(QuotaController::OPTION_NAME);
 	}
 
 	/**

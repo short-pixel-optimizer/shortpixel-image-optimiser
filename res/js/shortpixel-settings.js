@@ -92,6 +92,11 @@ class ShortPixelSettings {
 	InitAjaxForm() {
 		var forms = this.root.querySelectorAll('form');
 		for (var i = 0; i < forms.length; i++) {
+			// On the Debug tab only the forms in .debug-view-spio are SPIO's. What other plugins
+			// print there (the shortpixel/settings/debug/sections action) submits to its own target.
+			if (null !== forms[i].closest('#tab-debug') && null === forms[i].closest('.debug-view-spio')) {
+				continue;
+			}
 			forms[i].addEventListener('submit', this.FormSendEvent.bind(this));
 		}
 

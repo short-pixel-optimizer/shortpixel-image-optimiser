@@ -438,6 +438,33 @@ class ViewController extends Controller
     $this->url = $url;
   }
 
+  /**
+   * Reads the user's stored screen-option value for items per page.
+   *
+   * Shared by the list screens that register a `per_page` screen option
+   * (Custom Media files and folders). Returns $default when get_user_option()
+   * is unavailable or when the stored value is zero or negative.
+   *
+   * @param string $option_name WordPress user option key.
+   * @param int    $default     Fallback items-per-page value. Default 20.
+   * @return int Number of items per page.
+   */
+  protected function loadScreenPerPageOption( $option_name, $default = 20 )
+  {
+    if ( ! function_exists( 'get_user_option' ) ) {
+        return $default;
+    }
+
+    $value = get_user_option( $option_name );
+    $value = intval( $value );
+
+    if ( $value > 0 ) {
+        return $value;
+    }
+
+    return $default;
+  }
+
 
 
 } // controller

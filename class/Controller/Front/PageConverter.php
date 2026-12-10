@@ -26,12 +26,34 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
  *  - Filter helpers (filterRegexExclusions, filterOtherDomains,
  *    filterEmptyURLS, filterDoubles) that reduce a replace-block array to only
  *    the blocks that should actually be rewritten.
+ *  - CSS_URL_PATTERN, the one pattern both subclasses use to find CSS
+ *    url( … ) values, built so that a match cannot span HTML markup.
  *
  * Subclasses must not call ob_start() directly; use startOutputBuffer() so
  * the callback is correctly bound to the instance.
  */
 class PageConverter extends \ShortPixel\Controller
 {
+
+	/**
+	 * Pattern for one CSS url( … ) value, shared by every front-end rewriter.
+	 *
+	 * Group 1 is the parenthesised part `( … )`, group 2 the value inside it
+	 * without the closing parenthesis. A quoted value must be one complete
+	 * "…" or '…' string; an unquoted value may hold balanced nested
+	 * parentheses (recursion on group 1). Neither form can contain `<` or `>`,
+	 * and an unquoted value cannot contain a quote, so a match never crosses
+	 * an HTML attribute or tag boundary. The rewriters str_replace() the
+	 * matched text across the whole page, so a match that spans markup would
+	 * delete that markup.
+	 *
+	 * preg_match_all() returns false on this pattern when the JIT stack is
+	 * exhausted (tens of thousands of nested parentheses); callers leave the
+	 * page unchanged in that case.
+	 *
+	 * @var string
+	 */
+	const CSS_URL_PATTERN = '/url(\(((?:\s*(?:"[^"<>]*+"|\'[^\'<>]*+\')\s*|(?:[^()\'"<>]++|(?1))++))\))/m';
 
 	/** @var string Full home URL of the site (e.g. https://example.com). */
 	protected $site_url;
@@ -256,6 +278,14 @@ class PageConverter extends \ShortPixel\Controller
    * absolute) and the URL does not contain $this->site_domain. Relative URLs
    * (no host component) are always kept so that they can be made absolute by
    * checkDomain() in CDNController.
+   *
+   * @todo The site domain is searched in the whole URL, not in its host. A
+   *       URL on another host that carries the site domain in its path — a
+   *       URL that is already a CDN URL, such as
+   *       `spcdn.shortpixel.ai/spio/…/www.example.org/…` — is kept as if it
+   *       were a URL of this site, and CDNController wraps it again.
+   *       Suggested fix: compare the host of the URL with the site domain
+   *       (equal, or a subdomain of it).
    *
    * @param array $replaceBlocks Array of replace-block stdClass objects.
    * @return array Filtered array; keys are not reset.

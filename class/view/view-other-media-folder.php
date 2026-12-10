@@ -50,6 +50,16 @@ $this->loadView('custom/part-othermedia-top');
     </div>
 </div> <!-- end of AddCustomFolder -->
 
+<div class='extra-heading top'>
+  <span>&nbsp;</span>
+  <span>
+    <select name='bulk-actions'>
+      <option value=''><?php esc_html_e('Bulk Actions', 'shortpixel-image-optimiser'); ?></option>
+      <?php $this->printBulkActions(); ?>
+    </select> <button class='button' type='button' name='doBulkAction'><?php esc_html_e('Apply', 'shortpixel-image-optimiser'); ?></button>
+  </span>
+</div>
+
 
 <div class='list-overview'>
 	<div class='heading'>
@@ -88,3 +98,6 @@ $this->loadView('custom/part-othermedia-top');
 	<?php // view -> customerFolders
 
   $this->loadView('custom/part-othermedia-bottom');
+?>
+
+</div> <!-- wrap from othermedia-top -->

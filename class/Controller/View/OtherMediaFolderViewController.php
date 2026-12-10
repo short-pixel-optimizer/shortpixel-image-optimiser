@@ -29,7 +29,15 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
 
   protected static $instance;
 
-  /** @var int Number of folder rows to show per page. */
+
+  
+  /** @var string Value of $_GET['part'] that routes the Custom Media page to this controller. */
+  const PART = 'folders';
+
+  /** @var string WordPress user option key for storing the folders per-page preference. */
+  const FOLDERS_PER_PAGE_OPTION = 'shortpixel_custom_folders_per_page';
+
+  /** @var int Number of folder rows to show per page (loaded from the user screen option). */
   protected $items_per_page = 20;
   /** @var int Current page number (1-based), derived from $_GET['paged']. */
   protected $currentPage = 1;
@@ -78,13 +86,83 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
     $customFolderBase = $fs->getWPFileBase();
     $this->customFolderBase = $customFolderBase->getPath();
 
+    $this->items_per_page = $this->loadScreenPerPageOption(self::FOLDERS_PER_PAGE_OPTION, $this->items_per_page);
+
     $this->loadSettings();
+  }
+
+  /**
+   * Registers the "Folders per page" screen option for the Folders tab.
+   *
+   * Hooked to `load-media_page_wp-short-pixel-custom`, which fires for every tab
+   * of the Custom Media page, so it only registers when the Folders tab is shown.
+   * Static so the hook can be added without constructing the controller on
+   * every admin request.
+   *
+   * @return void
+   */
+  public static function addScreenOptions()
+  {
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
+    $part = isset($_GET['part']) ? sanitize_text_field(wp_unslash($_GET['part'])) : '';
+    if (self::PART !== $part)
+    {
+      return;
+    }
+
+    add_screen_option('per_page', array(
+      'label'   => __('Folders per page', 'shortpixel-image-optimiser'),
+      'default' => 20,
+      'option'  => self::FOLDERS_PER_PAGE_OPTION,
+    ));
+  }
+
+  /**
+   * Filters the saved value for the folders per-page screen option.
+   *
+   * Hooked to `set-screen-option`. Returns the int value when the option
+   * matches; otherwise passes $status through unchanged.
+   *
+   * @param bool|int $status The current status (passed from WordPress).
+   * @param string   $option The option name being saved.
+   * @param int      $value  The value the user selected.
+   * @return bool|int The integer value when our option matches; $status otherwise.
+   */
+  public static function setScreenOption($status, $option, $value)
+  {
+    if (self::FOLDERS_PER_PAGE_OPTION === $option)
+    {
+      return intval($value);
+    }
+
+    return $status;
+  }
+
+  /**
+   * Outputs <option> elements for the bulk-action <select> on the folders page.
+   *
+   * Handled client-side by BulkActionEvent() in screen-custom.js, which runs the
+   * same AJAX requests as the per-row Refresh / Remove links.
+   *
+   * @return void
+   */
+  public function printBulkActions()
+  {
+    $bulkActions = [
+      'shortpixel-folder-refresh' => __('Refresh', 'shortpixel-image-optimiser'),
+      'shortpixel-folder-remove' => __('Remove', 'shortpixel-image-optimiser'),
+    ];
+
+    foreach ($bulkActions as $name => $text)
+    {
+      echo '<option value="' . esc_attr($name) . '">' . esc_html($text) . '</option>';
+    }
   }
 
   /** Controller default action - overview */
   public function load()
   {
-      $this->view->items = $this->getItems();
+      $this->view->items = $this->loadItems();
       $this->view->headings = $this->getHeadings();
       $this->view->pagination = $this->getPagination();
       $this->view->filter = $this->getFilter();
@@ -191,6 +269,36 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
    * @param array<string, mixed> $args Optional overrides merged into the query defaults.
    * @return array<int, \ShortPixel\Model\File\DirectoryOtherMediaModel> Folder models keyed by folder DB id.
    */
+  /**
+   * Loads the folders for the current page, falling back to the last page when
+   * the requested page lies past the end.
+   *
+   * That happens when folders were removed from the screen: removing every
+   * folder on the last page empties it, and screen-custom.js then reloads the
+   * same (`paged`) URL. Instead of an empty list, the last page that still has
+   * folders is shown, and $currentPage is updated so the pagination matches.
+   *
+   * @return array<int, \ShortPixel\Model\File\DirectoryOtherMediaModel> Folder models keyed by folder DB id.
+   */
+  protected function loadItems()
+  {
+      $items = $this->getItems();
+
+      if (count($items) > 0 || $this->total_items <= 0)
+      {
+        return $items;
+      }
+
+      $last_page = (int) ceil($this->total_items / $this->items_per_page);
+      if ($this->currentPage > $last_page)
+      {
+        $this->currentPage = $last_page;
+        $items = $this->getItems();
+      }
+
+      return $items;
+  }
+
 	private function getItems($args = array())
 	{
 		  $results = $this->queryItems($args);

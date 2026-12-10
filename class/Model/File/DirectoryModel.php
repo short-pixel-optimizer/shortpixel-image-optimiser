@@ -700,9 +700,27 @@ class DirectoryModel extends \ShortPixel\Model
      return rmdir($this->getPath());
   }
 
-  /** This will try to remove the whole structure. Use with care.
-  *  This is mostly used to clear the backups.
-  */
+  /**
+   * Removes the directory with everything in it. Use with care; this is
+   * mostly used to clear the backups.
+   *
+   * Only a directory below the WordPress uploads folder is removed. A symlink
+   * in the tree is removed as a link and never followed:
+   * getSubDirectories() resolves a linked folder to its target, which can lie
+   * anywhere, the originals in the uploads folder included. A subfolder is
+   * only entered when its resolved path is below this directory, and the
+   * directory itself is only removed once it is empty, so a refused part of
+   * the tree is left in place without a PHP warning.
+   *
+   * @todo The uploads guard compares the unresolved uploads path of
+   *       wp_upload_dir() with resolved paths (getSubDirectories() uses
+   *       realpath). When the uploads folder or a folder above it is a
+   *       symlink, every subfolder fails the guard: the files directly in
+   *       the directory are removed, the subfolders and the directory
+   *       itself stay. Suggested fix: compare resolved paths on both sides.
+   *
+   * @return bool True when the directory is gone.
+   */
   public function recursiveDelete()
   {
        if (! $this->exists() || ! $this->is_writable())
@@ -713,17 +731,85 @@ class DirectoryModel extends \ShortPixel\Model
        if (! $this->isSubFolderOf($wpdir))
         return false;
 
+       $this->removeLinks();
+
        $files = $this->getFiles();
        $subdirs = $this->getSubDirectories();
 
-       foreach($files as $file)
-        $file->delete();
+       if (is_array($files))
+       {
+         foreach($files as $file)
+          $file->delete();
+       }
 
-       foreach($subdirs as $subdir)
-          $subdir->recursiveDelete();
+       if (is_array($subdirs))
+       {
+         foreach($subdirs as $subdir)
+         {
+            if (! $subdir->isSubFolderOf($this))
+            {
+               Log::addWarn('Recursive delete: not entering a folder outside ' . $this->getPath(), $subdir->getPath());
+               continue;
+            }
+            $subdir->recursiveDelete();
+         }
+       }
 
-        $this->delete();
+       if (! $this->isEmpty())
+       {
+          Log::addWarn('Recursive delete: directory is not empty, not removed', $this->getPath());
+          return false;
+       }
 
+       return $this->delete();
+  }
+
+  /**
+   * Reports whether the directory holds no entries at all (files, folders
+   * or links). An unreadable directory is not reported empty.
+   *
+   * @return bool
+   */
+  public function isEmpty()
+  {
+      $entries = is_dir($this->getPath()) ? scandir($this->getPath()) : false;
+      if (false === $entries)
+      {
+        return false;
+      }
+
+      return (count(array_diff($entries, ['.', '..'])) === 0);
+  }
+
+  /**
+   * Removes the symlinks directly in this directory, as links: their
+   * targets are not touched.
+   *
+   * @return void
+   */
+  private function removeLinks()
+  {
+      if (! $this->is_readable())
+      {
+        return;
+      }
+
+      foreach (new \DirectoryIterator($this->getPath()) as $entry)
+      {
+         // isDot must go first, see getSubDirectories().
+         if ($entry->isDot() || ! $entry->isLink())
+         {
+           continue;
+         }
+
+         $link = $entry->getPathname();
+         // Windows removes a link to a folder with rmdir(), everything else with unlink().
+         $removed = ('Windows' === PHP_OS_FAMILY && is_dir($link)) ? rmdir($link) : unlink($link);
+         if (! $removed)
+         {
+           Log::addWarn('Recursive delete: could not remove link', $link);
+         }
+      }
   }
 
 }

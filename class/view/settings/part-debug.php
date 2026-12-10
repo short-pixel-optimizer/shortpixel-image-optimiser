@@ -19,6 +19,11 @@ $q = $opt->getQueue('media');
 $env = \wpSPIO()->env();
 $fs = \wpSPIO()->filesystem();
 
+// Enable Media Replace gets its own view in this tab. Its data comes only from the action at the end of the tab.
+$emrActive = $env->plugin_active('emr');
+// `debug-view=emr` in the URL opens that view: EMR redirects back with it after its debug actions.
+$emrViewOpen = (true === $emrActive && isset($_GET['debug-view']) && 'emr' === sanitize_key(wp_unslash($_GET['debug-view'])));
+
 $debugUrl = add_query_arg(array('part' => 'debug', 'noheader' => true), $this->url);
 
 if (Log::isManualDebug())
@@ -28,9 +33,26 @@ if (Log::isManualDebug())
 ?>
 
 <section id="tab-debug" class="<?php echo esc_attr(($this->display_part == 'debug') ? 'active setting-tab' :'setting-tab'); ?>" data-part="debug">
-  <h2><a class='tab-link' href='javascript:void(0);' data-id="tab-debug">
-    <?php esc_html_e('Debug','shortpixel-image-optimiser');?></a>
+  <h2>
+    <?php esc_html_e('Debug','shortpixel-image-optimiser');?>
   </h2>
+
+  <?php
+  /* With Enable Media Replace active the tab shows two views, switched in CSS
+   * only: the radio buttons come first so that `:checked ~` reaches the menu
+   * and both views. The ShortPixel view is `.debug-view-spio`; the EMR view
+   * is everything after it (the sections printed by the action at the end),
+   * so the action keeps its place as the last thing in the tab. */
+  if (true === $emrActive): ?>
+  <input type="radio" name="debug-view" id="debug-view-spio" class="debug-view-toggle" <?php checked(false, $emrViewOpen); ?>>
+  <input type="radio" name="debug-view" id="debug-view-emr" class="debug-view-toggle" <?php checked(true, $emrViewOpen); ?>>
+  <div class="debug-views">
+    <label for="debug-view-spio"><?php esc_html_e('ShortPixel Image Optimizer', 'shortpixel-image-optimiser'); ?></label>
+    <label for="debug-view-emr"><?php esc_html_e('Enable Media Replace', 'shortpixel-image-optimiser'); ?></label>
+  </div>
+  <?php endif; ?>
+
+  <div class="debug-view-spio">
 
   <div class='env'>
     <h3><?php esc_html_e('Environment', 'shortpixel-image-optimiser'); ?></h3>
@@ -399,5 +421,34 @@ if (Log::isManualDebug())
   class='button'><?php _e('Reset Processor Key', 'shortpixel-image-optimiser'); ?></a>
 
 </div>
+
+<?php // Closes the notices table opened above (`.table.notices`), which holds everything up to here: sections of other plugins start outside it. ?>
+</div>
+
+</div> <!-- /debug-view-spio -->
+
+<?php
+/**
+ * Fires at the end of the Debug tab, after the plugin's own debug data.
+ *
+ * Other ShortPixel plugins print their own debug sections here (Enable Media
+ * Replace does). While Enable Media Replace is active, what is printed here
+ * is the "Enable Media Replace" view of the tab, and is hidden in the
+ * "ShortPixel Image Optimizer" view. SPIO only fires the action: it does not
+ * load or look for the data of the other plugin. A section brings its own
+ * heading and handles its own actions: the settings script sends only the
+ * forms in `.debug-view-spio` through its AJAX save, so a form printed here
+ * submits to its own target. The stylesheet rules of this tab
+ * (`.env .flex`, `.table`) apply to it. The tab, and so this action, exists
+ * only while debug mode is on.
+ *
+ * @param string $debugTabUrl URL of this Debug tab (with the manual
+ *                            SHORTPIXEL_DEBUG argument when it is in use),
+ *                            for links and redirects that come back here.
+ *                            With `debug-view=emr` added, the tab opens on
+ *                            the Enable Media Replace view.
+ */
+do_action('shortpixel/settings/debug/sections', remove_query_arg('noheader', $debugUrl));
+?>
 
 </section>

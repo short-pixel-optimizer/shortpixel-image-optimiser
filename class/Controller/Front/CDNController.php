@@ -11,7 +11,6 @@ use ShortPixel\Helper\UtilHelper;
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 use ShortPixel\Model\FrontImage as FrontImage;
 use ShortPixel\Model\Image\ImageModel as ImageModel;
-use ShortPixel\Replacer\Replacer as Replacer;
 
 
 /**
@@ -57,7 +56,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	/** @var array Reserved for future per-URL skip rules; currently unused. */
 	protected $skip_rules = [];
 
-	/** @var string Replacement strategy: 'preg' (default) or 'string' (via Replacer). */
+	/** @var string Replacement strategy: 'preg' (default) or 'string' (str_replace). */
 	protected $replace_method = 'preg';
 
 	/** @var bool True when the current response body is detected as JSON; triggers JSON-slash encoding of replaced URLs. */
@@ -90,6 +89,16 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	 * buffer whose flush callback is processFront(). Also populates
 	 * $this->regex_exclusions via the 'shortpixel/front/cdn/regex_exclude' filter
 	 * and sets $this->replace_method via 'shortpixel/front/cdn/replace_method'.
+	 *
+	 * @todo The exclusion of URLs that are already CDN URLs is a literal match
+	 *       of the configured CDN domain, `https://` included, against the URL
+	 *       as it stands in the page. A protocol-relative or `http://` URL, a
+	 *       host in other letter case, a URL with escaped slashes (markup
+	 *       inside a script) and a URL of a previously configured CDN domain
+	 *       are not matched and get a second CDN prefix. Suggested fix:
+	 *       recognise a CDN URL from the cleaned, parsed URL — the CDN host
+	 *       in any scheme and letter case, or a path that starts with the CDN
+	 *       path and argument block (`/spio/ret_…`).
 	 *
 	 * @return void
 	 */
@@ -735,16 +744,19 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	/**
 	 * Extracts CSS url() values from HTML content and builds replace blocks for each.
 	 *
-	 * Uses a recursive PCRE pattern to match balanced parentheses inside url(…),
-	 * capturing the inner content (group 2) which may contain quoted or unquoted
-	 * URLs. Quoted values are matched as a complete url() value, while unquoted
-	 * values cannot cross quote or tag boundaries. For each match a replace block
-	 * is created via getReplaceBlock() and CDN arguments are attached via
-	 * createArguments().
+	 * Matches with PageConverter::CSS_URL_PATTERN, the pattern shared with
+	 * PictureController: balanced parentheses inside url(…), the inner content
+	 * in group 2, quoted or unquoted. A quoted value is one complete string,
+	 * an unquoted value cannot cross a quote or tag boundary. For each match a
+	 * replace block is created via getReplaceBlock() and CDN arguments are
+	 * attached via createArguments().
+	 *
+	 * Returns an empty array when nothing matches or when the pattern fails
+	 * (preg_match_all() returns false), so the page is left as it is.
 	 *
 	 * @param string $content HTML content to search (may include inline <style> blocks or style= attributes).
 	 * @param array  $args    Reserved for future use; currently unused.
-	 * @return \stdClass[] Array of replace-block stdClass objects, one per url() match.
+	 * @return \stdClass[] Array of replace-block stdClass objects, one per url() match; empty when there is none.
 	 *
 	 * Group 2 closes before the final `\)`, so the extracted value never carries
 	 * the closing parenthesis of url( … ) and matches the URL as written.
@@ -752,11 +764,16 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	protected function fetchInlineBackground($content, $args = []) : array
 	{
 		
-		$number = preg_match_all('/url(\(((?:\s*(?:"[^"<>]*+"|\'[^\'<>]*+\')\s*|(?:[^()\'"<>]++|(?1))++))\))/m', $content, $matches);
-		$matches = $matches[2];
-		
+		$number = preg_match_all(self::CSS_URL_PATTERN, $content, $matches);
 
-		$replaceBlocks = []; 
+		if (false === $number || 0 === $number)
+		{
+			 return [];
+		}
+
+		$matches = $matches[2];
+
+		$replaceBlocks = [];
 
 		if (0 === count($matches))
 		{

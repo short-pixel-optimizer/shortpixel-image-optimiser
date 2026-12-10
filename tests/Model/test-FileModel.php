@@ -92,6 +92,36 @@ class FileModelTest extends WP_UnitTestCase {
 		$this->assertSame( '', $file->getFullPath() );
 	}
 
+	/**
+	 * An empty path is a file that does not exist, and asking for its parts
+	 * raises no PHP warning. Front-end delivery builds such a file for every
+	 * empty entry of a srcset, on every page view.
+	 */
+	public function test_empty_path_resolves_to_a_missing_file_without_php_warnings() {
+		$errors = array();
+		set_error_handler(
+			function ( $errno, $errstr, $errfile, $errline ) use ( &$errors ) {
+				$errors[] = $errstr . ' @ ' . basename( $errfile ) . ':' . $errline;
+				return true;
+			}
+		);
+		try {
+			$file      = new FileModel( '' );
+			$extension = $file->getExtension();
+			$name      = $file->getFileName();
+			$base      = $file->getFileBase();
+			$exists    = $file->exists();
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( array(), $errors, 'No PHP notice or warning is raised for an empty path.' );
+		$this->assertFalse( $exists, 'An empty path is not an existing file.' );
+		$this->assertSame( '', (string) $name, 'It has no file name.' );
+		$this->assertSame( '', (string) $base, 'It has no file base.' );
+		$this->assertSame( '', (string) $extension, 'It has no extension.' );
+	}
+
 	public function test_toString_returns_the_fullpath() {
 		$path = $this->makeFile( 'note.txt' );
 		$file = new FileModel( $path );

@@ -76,6 +76,88 @@
       }
 			.green { color: green; }
 			.red { color: red; }
+
+			// Array / object rows: folded by default, the summary is the click target.
+			details.debug-collapsible
+			{
+				margin: 6px 0;
+				border: 1px solid #dcdcde;
+				border-radius: 3px;
+				background: #fff;
+
+				> summary
+				{
+					display: flex;
+					flex-wrap: wrap;
+					align-items: baseline;
+					column-gap: 10px;
+					list-style: none;
+					cursor: pointer;
+					user-select: none;
+					padding: 6px 10px;
+					background: #f6f7f7;
+					font-size: 12px;
+					font-weight: 600;
+					text-transform: uppercase;
+					letter-spacing: 0.04em;
+					color: #1d2327;
+
+					&::-webkit-details-marker { display: none; }
+
+					&::before
+					{
+						content: '';
+						display: inline-block;
+						align-self: center;
+						border-style: solid;
+						border-width: 4px 0 4px 6px;
+						border-color: transparent transparent transparent currentColor;
+						transition: transform 0.15s ease;
+					}
+
+					// Where the data comes from: system · source · meaning.
+					.debug-source
+					{
+						font-size: 11px;
+						font-weight: 400;
+						text-transform: none;
+						letter-spacing: 0;
+						color: #646970;
+					}
+
+					&:hover, &:focus-visible
+					{
+						background: #f0f0f1;
+						color: #2271b1;
+					}
+				}
+
+				&[open] > summary
+				{
+					border-bottom: 1px solid #dcdcde;
+					&::before { transform: rotate(90deg); }
+				}
+
+				// The whole block, no scrollbars of its own: the modal scrolls.
+				pre
+				{
+					margin: 0;
+					padding: 8px 10px;
+					font-size: 12px;
+					white-space: pre-wrap;
+					overflow-wrap: anywhere;
+				}
+			}
+
+			// Actions that change the image, kept apart from the data.
+			.debug-actions
+			{
+				margin-top: 20px;
+				padding-top: 12px;
+				border-top: 1px solid #dcdcde;
+
+				h4 { margin: 0 0 8px; }
+			}
     }
 
 // Change Filename result under the field in the Save box (#submitdiv, outside

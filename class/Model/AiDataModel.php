@@ -831,14 +831,30 @@ class AiDataModel
      * Deletes the row from the AI post-meta table and restores the original values
      * to the WordPress post and post meta.
      *
+     * Only a field that still holds the generated text (trim-compared) is
+     * restored. A field the user edited after generation counts as user content
+     * and stays as it is; so does a field that was not generated at all (its
+     * generated value is a numeric status such as F_STATUS_PREVENTOVERRIDE).
+     *
      * @return void
      */
     public function revert()
     {
+        $this->setCurrentData();
+
+        $restore = [];
+        foreach (['alt', 'caption', 'description', 'post_title'] as $field) {
+            $generated = $this->generated[$field];
+            if (is_string($generated) && false === is_numeric($generated)
+                && trim((string) $this->current[$field]) === trim($generated)) {
+                $restore[$field] = $this->original[$field];
+            }
+        }
+
         $this->onDelete();
 
-        $this->updateWPPost($this->original);
-        $this->updateWpMeta($this->original);
+        $this->updateWPPost($restore);
+        $this->updateWpMeta($restore);
     }
 
     /**

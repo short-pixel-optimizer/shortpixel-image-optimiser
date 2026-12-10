@@ -32,8 +32,16 @@ use ShortPixel\ShortPixelImgToPictureWebp as ShortPixelImgToPictureWebp;
  *  1. testPictures(): finds <img> tags already inside <picture> elements and
  *     marks them with class="sp-no-webp" so they are skipped by convertImage().
  *  2. preg_replace_callback on /<img …>/: calls convertImage() for each tag.
- *  3. testInlineStyle(): finds CSS url() declarations and delegates to
- *     convertInlineStyle() which replaces them with WebP equivalents.
+ *  3. testInlineStyle(): finds CSS url() declarations with
+ *     PageConverter::CSS_URL_PATTERN, validates the URL inside each one and
+ *     delegates to convertInlineStyle(), which swaps that URL for its WebP
+ *     equivalent and leaves the rest of the declaration as written.
+ *
+ * Every step rewrites text found by a pattern on the whole page, which also
+ * holds text written by visitors (comments) and by authors without the
+ * unfiltered_html capability. A match must therefore never span a quote or
+ * tag boundary, and a replacement must never add or remove a quote or an
+ * angle bracket.
  *
  * File resolution: for each image, the controller looks for a .webp file at
  * the same path with either the base name (image.webp) or the full name
@@ -285,6 +293,15 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
    * srcset strings to produce a <picture> element with appropriate <source>
    * elements.
    *
+   * @todo An empty srcset entry (a trailing or double comma, an empty srcset
+   *       or data-srcset attribute) is looked up as a file with an empty
+   *       path. Nothing is found, and UtilHelper::spNormalizePath() returns
+   *       early for it, so no warning is raised. Two effects remain: an
+   *       <img> whose srcset or data-srcset is empty gets no WebP/AVIF
+   *       although its src has them, and a stray comma is copied into the
+   *       generated srcset. Suggested fix: skip empty entries here and use
+   *       src when the srcset has none.
+   *
    * @param array $match preg_replace_callback match array; $match[0] is the full <img> tag HTML.
    * @return string <picture>…</picture> HTML when WebP/AVIF variants exist, or the original <img> tag.
    */
@@ -418,38 +435,68 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
   /**
    * Finds all CSS url() declarations in HTML content and delegates to convertInlineStyle().
    *
-   * Uses the pattern '/(url\(.*?\))(.*?)(?:;|\"|\')/' (dot-all) to match url()
-   * values plus any trailing background shorthand properties up to a ; or
-   * quote delimiter.  Group 1 is the full url(…) token; group 2 is any trailing
-   * image-data (position, repeat, etc.).  Results are passed as a structured
-   * array to convertInlineStyle() for file-system resolution and replacement.
+   * Matches with PageConverter::CSS_URL_PATTERN, which cannot cross a quote
+   * or tag boundary. convertInlineStyle() str_replace()s every matched
+   * url( … ) across the whole page, so a match that spanned markup would
+   * delete that markup and let text from e.g. a comment escape its
+   * attribute.
    *
-   * Returns $content unchanged when no url() matches are found.
+   * Each distinct match becomes one entry: 'item' is the full url( … ) text
+   * as written (the str_replace() needle), 'url' the value inside it with
+   * surrounding whitespace and one pair of wrapping quotes removed, and
+   * 'quoted' whether such a pair was present. A value that is empty or still
+   * contains a quote, `<`, `>`, a backslash or whitespace is skipped,
+   * independent of how the page was sanitised; only a quoted value may
+   * contain plain spaces (e.g. url('my photo.jpg')).
+   *
+   * Returns $content unchanged when no url() matches are found or the
+   * pattern fails (preg_match_all() returns false).
    *
    * @param string $content HTML content to scan.
    * @return string Content with inline CSS url() backgrounds replaced by WebP equivalents.
    */
   protected function testInlineStyle($content)
   {
-    //preg_match_all('/background.*[^:](url\(.*\))[;]/isU', $content, $matches);
-    // Pattern : Find the URL() from CSS, save any extra background information ( position, repeat etc ) in second group and terminate at ; or " (hopefully end of line)
-    // Old pattern - /url\(.*\)(.*)(?:;|\"|\')/isU
-    $pattern = '/(url\(.*?\))(.*?)(?:;|\"|\')/is';
-    preg_match_all($pattern, $content, $matches);
+    $number = preg_match_all(self::CSS_URL_PATTERN, $content, $matches);
 
-    if (count($matches) == 0 || count($matches[1]) == 0)
+    if (false === $number || 0 === $number)
     {
       return $content;
     }
 
-    $filtered = []; 
-    // Create a name array to make code clearer. First match (item) is url(xx).  Imagedata is shorthand properties that might follow but before end of background declararation.
-    for ($i = 0; $i < count($matches[1]); $i++)
+    $filtered = [];
+    foreach ($matches[0] as $i => $item)
     {
-      $filtered[] = ['item' => $matches[1][$i], 'imagedata' => $matches[2][$i]];
+      if (isset($filtered[$item]))
+      {
+        continue;
+      }
+
+      $url = trim($matches[2][$i]);
+      $len = strlen($url);
+      $quoted = false;
+      if ($len > 1 && ('"' === $url[0] || "'" === $url[0]) && $url[0] === $url[$len - 1])
+      {
+        $url = trim(substr($url, 1, -1));
+        $quoted = true;
+      }
+
+      // A quoted value may contain plain spaces (valid CSS, e.g. 'my photo.jpg'); any other whitespace is still rejected.
+      $bad = $quoted ? '/[^\S ]|["\'<>\\\\]/' : '/[\s"\'<>\\\\]/';
+      if ('' === $url || 1 === preg_match($bad, $url))
+      {
+        continue;
+      }
+
+      $filtered[$item] = ['item' => $item, 'url' => $url, 'quoted' => $quoted];
     }
 
-    $content = $this->convertInlineStyle($filtered, $content);
+    if (0 === count($filtered))
+    {
+      return $content;
+    }
+
+    $content = $this->convertInlineStyle(array_values($filtered), $content);
     return $content;
   }
 
@@ -457,9 +504,10 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
   /**
    * Replaces inline CSS url() declarations with WebP equivalents where available.
    *
-   * For each entry in $matches (with 'item' = the url(…) string and 'imagedata'
-   * = optional trailing shorthand), extracts the raw URL, resolves it to a
-   * filesystem path via the VFS, then looks for a .webp counterpart using both
+   * For each entry in $matches (with 'item' = the url(…) string as written,
+   * 'url' = the validated URL inside it and 'quoted' = whether it was
+   * wrapped in quotes, see testInlineStyle()), resolves
+   * the URL to a filesystem path via the VFS, then looks for a .webp counterpart using both
    * the base-name and full-name strategies.  Falls back through the
    * 'shortpixel/front/webp_notfound' filter when neither file exists on disk.
    *
@@ -468,10 +516,15 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
    * once in $content via str_replace(); the converted array guards against
    * double-replacement when the same image appears on multiple elements.
    *
-   * The replacement uses the base WebP name (no trailing image-data) as the
-   * inline value: url('<webp-url>').
+   * Only the URL inside 'item' is replaced; every other byte, wrapping
+   * quotes and whitespace included, is kept, so url('a.jpg') becomes
+   * url('a.webp'). Those quotes may also be the delimiters of the
+   * surrounding HTML attribute, so removing them would move the end of
+   * that attribute. Quotes and angle brackets in the new URL are
+   * percent-encoded, and in an unquoted value also space and parentheses,
+   * so the new value can neither end the CSS value nor the attribute.
    *
-   * @param array  $matches Structured match array from testInlineStyle(); each entry has 'item' and 'imagedata'.
+   * @param array  $matches Structured match array from testInlineStyle(); each entry has 'item', 'url' and 'quoted'.
    * @param string $content HTML content in which replacements are made.
    * @return string Content with qualifying inline CSS backgrounds replaced.
    */
@@ -483,22 +536,8 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
 
     foreach($matches as $match)
     {
-       $item = $match['item'];
-       $image_data = ''; 
-       if (isset($match['imagedata']) && strlen(trim($match['imagedata'])) > 0)
-       {
-         $image_data = $match['imagedata'];
-       }
-
-      //preg_match('/url\(\'(.*)\'\)/imU', $item, $url_match);
-      // Fix: backgrounds might not have ' ' in URL area. 
-      preg_match('/url\((.*)\)/imU', $item, $url_match);
-      if (! isset($url_match[1]))
-      {
-        continue;
-      }
-      // Remove any removing " ' to get the pure URL. 
-      $url = str_replace(['\'', '"'],'', $url_match[1]);
+      $item = $match['item'];
+      $url = $match['url'];
       $filename = basename($url);
       $ext = pathinfo($url, PATHINFO_EXTENSION);
 
@@ -551,18 +590,33 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
           
           if (! isset($converted[$target_urldef])) // if the same image is on multiple elements, this replace might go double. prevent.
           {
-            $converted[] = $target_urldef;
-            // Fix: The originals are not being put anymore because this would lead to double images and that's not a good thing.
-            //            $new_urldef = "url('" . $checkedFile . "') $image_data ;";
-            // Fix2 :: The image_data should not be matched anymore via main match, perhaps it works in all cases to leave it alone? 
-            // Fix3 :: Removed the ' ' around the newdef image since this can cause issues if the main image is wrapped in the same. 
-            // Fix4 :: Recommended to str_replace the checkedFile URL for things that might break CSS. 
+            $converted[$target_urldef] = true;
+            // Only the URL inside the match is swapped; every other byte of the
+            // url( … ) text, wrapping quotes included, is kept. When those quotes
+            // double as HTML attribute delimiters, dropping them would move the
+            // end of the attribute. Characters that could end the CSS string or
+            // the attribute are percent-encoded; in an unquoted value space and
+            // parentheses would also end the token.
             $checkedFile = str_replace(
-                array(' ', '(', ')', "'", '"'),
-                array('%20', '%28', '%29', '%27', '%22'),
+                array("'", '"', '<', '>'),
+                array('%27', '%22', '%3C', '%3E'),
                 $checkedFile
-            );            
-            $new_urldef = "url(" . $checkedFile . ") ";
+            );
+            if (false === $match['quoted'])
+            {
+              $checkedFile = str_replace(
+                  array(' ', '(', ')'),
+                  array('%20', '%28', '%29'),
+                  $checkedFile
+              );
+            }
+
+            $pos = strpos($item, $url, 4); // 4 = strlen('url(')
+            if (false === $pos)
+            {
+              continue;
+            }
+            $new_urldef = substr($item, 0, $pos) . $checkedFile . substr($item, $pos + strlen($url));
             $content = str_replace($target_urldef, $new_urldef, $content);
           }
       }

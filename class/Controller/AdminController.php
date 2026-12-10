@@ -17,6 +17,8 @@ use ShortPixel\Model\Image\MediaLibraryModel as MediaLibraryModel;
 use ShortPixel\Model\Image\ImageModel as ImageModel;
 
 use ShortPixel\Model\AccessModel as AccessModel;
+use ShortPixel\Model\AiDataModel;
+use ShortPixel\Model\Queue\QueueItem;
 use ShortPixel\Helper\UtilHelper as UtilHelper;
 use WP_HTTP_Response;
 
@@ -685,6 +687,16 @@ class AdminController extends \ShortPixel\Controller
      * Deletes the existing optimization records for the attachment so that the
      * replacement file is treated as a fresh upload.
      *
+     * AI data of the replaced image is undone first, the same way the Undo
+     * button does it: texts that still equal the generated ones go back to
+     * their pre-AI values (in the attachment fields and in post content), texts
+     * the user edited stay. Otherwise the old AI texts would describe an image
+     * that no longer exists, and with aiPreserve on they would block the request
+     * for the new image. This runs before onDelete(), which deletes the AI
+     * record holding the generated and original values. EMR fires this hook
+     * before it touches the file, so the post-content search still finds the
+     * old URL.
+     *
      * @hook wp_handle_replace
      * @integration Enable Media Replace
      *
@@ -702,6 +714,14 @@ class AdminController extends \ShortPixel\Controller
           // In case entry is corrupted data, this might fail.
           if (is_object($imageObj))
           {
+            $aiModel = AiDataModel::getModelByAttachment($post_id, 'media');
+            if (AiDataModel::AI_STATUS_GENERATED === $aiModel->getStatus())
+            {
+              $qItem = new QueueItem(['imageModel' => $imageObj]);
+              $qItem->undoAltDataAction();
+              OptimizeAiController::getInstance()->undoAltData($qItem);
+            }
+
             $imageObj->onDelete();
           }
       }

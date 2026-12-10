@@ -438,7 +438,7 @@ class ShortPixelLogger
    * functions are not loaded yet or the current user is not an
    * administrator, so a `SHORTPIXEL_DEBUG` parameter from a visitor cannot
    * produce output. Picks the default log path on the first write when
-   * none is set (see the class @todo).
+   * none is set: `<Namespace>.log` in the uploads base directory.
    *
    * @param mixed $message Log message; arrays and objects are moved into the
    *                       data by DebugItem.
@@ -934,8 +934,9 @@ class ShortPixelLogger
   /**
    * Returns the log file path.
    *
-   * @return string|false Absolute path, or false when no path is set yet
-   *                      (see the class @todo for the defaulted case).
+   * @return string|false Absolute path, or false when no path is set yet:
+   *                      the consumer has not called setLogPath() and
+   *                      nothing was logged, so no default was picked.
    */
   public static function getLogPath()
   {

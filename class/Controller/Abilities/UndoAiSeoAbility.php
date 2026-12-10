@@ -13,13 +13,14 @@ use ShortPixel\Model\Queue\QueueItem;
  * Ability: shortpixel/undo-ai-seo
  *
  * Reverts AI-generated SEO metadata (alt, caption, description, post title)
- * back to the values stored before generation. Does not consume credits.
- * Filename renames performed by AI are not reversed. Custom Media is not
- * supported.
+ * back to the values stored before generation. A field that was edited
+ * after generation no longer holds the generated text and is left as it is
+ * (see AiDataModel::revert()). Does not consume credits. Filename renames
+ * performed by AI are not reversed. Custom Media is not supported.
  *
  * Access model: ItemAccessGuard::denyIfNotEditable() runs
- * before AiDataModel::undoAltData(), so an unauthorised caller cannot
- * revert another author's AI metadata by guessing an id
+ * before OptimizeAiController::undoAltData(), so an unauthorised caller
+ * cannot revert another author's AI metadata by guessing an id
  *
  * @package ShortPixel\Controller\Abilities
  */
@@ -68,6 +69,11 @@ class UndoAiSeoAbility
 			];
 		}
 
+		// @todo The item is marked with getAltDataAction() instead of undoAltDataAction(),
+		//       so OptimizeAiController::handleReplace() never takes its undo branch: in
+		//       'missing' mode the AI alt in post content is not restored (the in-content
+		//       alt is non-empty, so the regular branch skips it). Suggested fix: call
+		//       $qItem->undoAltDataAction(), as AjaxController::undoAltData() does.
 		$qItem = new QueueItem( [ 'imageModel' => $imageModel ] );
 		$qItem->getAltDataAction();
 

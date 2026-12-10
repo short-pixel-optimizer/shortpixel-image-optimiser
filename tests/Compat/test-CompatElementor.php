@@ -58,10 +58,9 @@ class CompatElementorTest extends SPIO_IntegrationTestCase {
 		parent::tear_down();
 	}
 
-	/** Null the private static $instance on Replacer + every Modules\* class. */
+	/** Null the private static $instance on every Modules\* class. */
 	private function resetReplacerModuleSingletons(): void {
 		$classes = array(
-			\ShortPixel\Replacer\Replacer::class,
 			\ShortPixel\Replacer\Modules\Elementor::class,
 			\ShortPixel\Replacer\Modules\WpBakery::class,
 			\ShortPixel\Replacer\Modules\YoastSeo::class,
@@ -116,7 +115,7 @@ class CompatElementorTest extends SPIO_IntegrationTestCase {
 		remove_all_filters( 'shortpixel/replacer/custom_replace_query' );
 
 		// Instantiate the Replacer, which calls loadFormats() → module ctors.
-		\ShortPixel\Replacer\Replacer::getInstance();
+		new \ShortPixel\Replacer\Replacer2( 'spio' );
 
 		$this->assertNotFalse(
 			has_filter(
@@ -138,7 +137,7 @@ class CompatElementorTest extends SPIO_IntegrationTestCase {
 	 * to the .jpg equivalent, and the result must still round-trip as
 	 * valid JSON (module's addSlash escaping must not corrupt structure).
 	 *
-	 * @todo Red until Replacer::replaceContent() detects changes inside JSON
+	 * @todo Red until Replacer2::replaceContent() detects changes inside JSON
 	 *       objects again; see the @todo on
 	 *       test_json_string_with_the_url_nested_in_serialized_data_is_replaced_and_stays_a_json_string
 	 *       in Model/test-Replacer.php.
@@ -204,7 +203,7 @@ class CompatElementorTest extends SPIO_IntegrationTestCase {
 	 * `_elementor_data` row must rewrite the JSON to the new base and the
 	 * value must still round-trip as valid JSON.
 	 *
-	 * @todo Red until Replacer::replaceContent() detects changes inside JSON
+	 * @todo Red until Replacer2::replaceContent() detects changes inside JSON
 	 *       objects again; see the @todo on
 	 *       test_json_string_with_the_url_nested_in_serialized_data_is_replaced_and_stays_a_json_string
 	 *       in Model/test-Replacer.php.

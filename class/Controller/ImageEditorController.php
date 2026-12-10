@@ -73,6 +73,12 @@ class ImageEditorController
 	 * When a backup exists for the requested size, the backup path is returned so that
 	 * editing starts from the original rather than the compressed version.
 	 *
+	 * With single-file backup a file can have a backup without a backup file
+	 * of its own, so the backup file is checked before it is used. For size
+	 * 'full' of a `-scaled` image the backup belongs to the unscaled
+	 * original, and that one is offered. A thumbnail without a backup file
+	 * of its own answers the given path.
+	 *
 	 * @param string $filepath      The original file path supplied by WordPress.
 	 * @param int    $attachment_id The attachment post ID.
 	 * @param string $size          The requested image size (e.g. 'full', 'thumbnail').
@@ -89,6 +95,8 @@ class ImageEditorController
 			return $filepath;
 		}
 
+		$optimized_and_backup = false;
+
 		$imagepath = false;
 		$backupModel = $mediaImage->getBackupModel(); 
 		
@@ -99,7 +107,18 @@ class ImageEditorController
 				if ( true === $optimized_and_backup)
 				{
 					$backupFile = $backupModel->getBackupFile($mediaImage); 
-					$imagepath = $backupFile->getFullPath();
+					if (is_object($backupFile))
+					{
+						$imagepath = $backupFile->getFullPath();
+					}
+					else 
+					{
+						$mainBackupFile = $backupModel->getMainBackupFile();
+						if (is_object($mainBackupFile))
+						{
+							$imagepath = $mainBackupFile->getFullPath();
+						}
+					}
 				}
 		}
 		elseif (false !== $mediaImage->getThumbNail($size)) {

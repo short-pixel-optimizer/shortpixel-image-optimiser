@@ -359,6 +359,50 @@ class AbilitiesIntegrationTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Pins a defect: UndoAiSeoAbility marks its item with getAltDataAction()
+	 * instead of undoAltDataAction(), so handleReplace() never takes its undo
+	 * branch and, in the default 'missing' mode, the AI alt in post content
+	 * stays (it is not empty, so the regular branch skips it). The Media
+	 * Library alt is reverted.
+	 *
+	 * Recognise the fix: the in-content alt is back to the original; flip the
+	 * pinned assertion to assertStringNotContainsString.
+	 */
+	public function test_undo_ai_seo_leaves_ai_alt_in_post_content_pinned_for_deferred_fix() {
+		$attachment_id = $this->freshAttachment();
+		$src           = esc_url( wp_get_attachment_url( $attachment_id ) );
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', 'original human alt' );
+
+		$post_id = self::factory()->post->create( array( 'post_content' => '<img src="' . $src . '" alt="" />' ) );
+
+		GenerateAiSeoAbility::execute( array( 'id' => $attachment_id, 'process' => false ) );
+		$this->runQueueViaAbility();
+
+		clean_post_cache( $post_id );
+		$this->assertStringContainsString(
+			'alt="A mock ai alt text."',
+			get_post( $post_id )->post_content,
+			'Precondition: the AI run filled the empty in-content alt'
+		);
+
+		$result = UndoAiSeoAbility::execute( array( 'id' => $attachment_id ) );
+		$this->assertFalse( $result['error'], 'undo-ai-seo must succeed: ' . print_r( $result, true ) );
+
+		$this->assertSame(
+			'original human alt',
+			get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			'Sentinel: the Media Library alt is reverted'
+		);
+
+		clean_post_cache( $post_id );
+		$this->assertStringContainsString(
+			'alt="A mock ai alt text."',
+			get_post( $post_id )->post_content,
+			'Pinned: the ability undo leaves the AI alt in post content. Flip to assertStringNotContainsString when fixed.'
+		);
+	}
+
+	/**
 	 * The gen_* field overrides advertised in the generate-ai-seo input
 	 * schema really reach the AI request: GenerateAiSeoAbility maps them
 	 * to ai_gen_* queue args, and AiDataModel::getOptimizeData() merges

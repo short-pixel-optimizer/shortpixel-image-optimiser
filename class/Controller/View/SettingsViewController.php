@@ -228,6 +228,9 @@ class SettingsViewController extends \ShortPixel\ViewController
        *
        * Expected POST field: pluginemail (string — the user's email address).
        *
+       * A response body that is not JSON, or JSON without a Status field, is
+       * handled as the unexpected-error case.
+       *
        * @return void Exits via doRedirect().
        */
 			public function action_request_new_key()
@@ -287,7 +290,7 @@ class SettingsViewController extends \ShortPixel\ViewController
 					$body = $newKeyResponse['body'];
         	$body = json_decode($body);
 
-	        if($body->Status == 'success') {
+	        if(isset($body->Status) && $body->Status == 'success') {
 	            $key = trim($body->Details);
 							$valid = $this->keyModel->checkKey($key);
 
@@ -298,7 +301,7 @@ class SettingsViewController extends \ShortPixel\ViewController
 							$this->doRedirect('reload');
 
 	        }
-					elseif($body->Status == 'existing')
+					elseif(isset($body->Status) && $body->Status == 'existing')
 					{
 						 Notice::addWarning( sprintf(__('This email address is already in use. Please use your API-key in the "Already have an API key" field. You can obtain your license key via %s your account %s ', 'shortpixel-image-optimiser'), '<a href="https://shortpixel.com/login/?utm_source=plugin&utm_medium=spio&utm_campaign=signup_notice_account">', '</a>') );
 					}
@@ -713,6 +716,10 @@ class SettingsViewController extends \ShortPixel\ViewController
        *
        * Assumes $this->postData has already been populated by processPostData().
        *
+       * The compression type is compared only when the form sent it: a post
+       * without that field (action_request_new_key() without pluginemail lands
+       * here through load()) must not count as a change and reset the queues.
+       *
        * @return void Exits via doRedirect().
        */
       protected function processSave()
@@ -725,7 +732,7 @@ class SettingsViewController extends \ShortPixel\ViewController
           }
 
 					// If the compression type setting changes, remove all queued items to prevent further optimizing with a wrong type.
-					if (intval($this->postData['compressionType']) !== intval($this->model->compressionType))
+					if (isset($this->postData['compressionType']) && intval($this->postData['compressionType']) !== intval($this->model->compressionType))
 					{
 						 QueueController::resetQueues();
 					}
