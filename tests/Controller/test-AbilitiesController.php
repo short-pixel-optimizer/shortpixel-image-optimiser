@@ -27,6 +27,17 @@ class AbilitiesControllerTest extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->controller = AbilitiesController::getInstance();
+
+		// The WordPress test framework unhooks the core ability categories
+		// (site, user, ...) at priority 1 of the categories action, while a
+		// live site always has them. The bundled default theme of WordPress
+		// 7.2 registers an ability in the core "site" category, so without
+		// them every registry init raises an incorrect-usage notice that has
+		// nothing to do with the plugin. Priority 11 puts them back after the
+		// framework's unhook; the hook is restored after each test.
+		if ( function_exists( 'wp_register_core_ability_categories' ) ) {
+			add_action( 'wp_abilities_api_categories_init', 'wp_register_core_ability_categories', 11 );
+		}
 	}
 
 	public function tear_down() {

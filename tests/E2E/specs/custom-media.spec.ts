@@ -40,16 +40,21 @@ test.describe('Custom Media', () => {
 
 	test('the screen only exists when showCustomMedia is on', async ({ page, spio, consoleErrors }) => {
 		await spio.setSettings({ showCustomMedia: 0 });
-		// An unregistered admin page is a genuine HTTP 403 — the browser logs
-		// that as a resource error; it is the expected outcome here.
+		// An unregistered admin page is a genuine HTTP error — the browser logs
+		// that as a resource error; it is the expected outcome here. WordPress
+		// answers 404 "does not exist" from 7.2 on, and 403 "not allowed" before.
+		const notFound = await spio.wpAtLeast(7, 2);
+		const status = notFound ? 404 : 403;
 		const response = await page.goto(adminUrls.customMedia);
-		expect(response?.status()).toBe(403);
-		await expect(page.locator('body')).toContainText(/not allowed to access this page/i);
+		expect(response?.status()).toBe(status);
+		await expect(page.locator('body')).toContainText(
+			notFound ? /requested page does not exist/i : /not allowed to access this page/i,
+		);
 		await expect(page.locator('#menu-media a[href="upload.php?page=wp-short-pixel-custom"]')).toHaveCount(0);
 		consoleErrors.splice(
 			0,
 			consoleErrors.length,
-			...consoleErrors.filter((e) => !/status of 403/.test(e)),
+			...consoleErrors.filter((e) => !e.includes(`status of ${status}`)),
 		);
 
 		await spio.setSettings({ showCustomMedia: 1 });
