@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\AdminNotices;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -62,7 +63,7 @@ class ListviewNotice extends \ShortPixel\Model\AdminNoticeModel
 
 			$viewMode = get_user_option('media_library_mode', get_current_user_id() );
 
-			if ($viewMode === "" || strlen($viewMode) == 0)
+			if ($viewMode === "" || strlen((string) $viewMode) == 0)
 			{
 					// If nothing is set, set it for them.
 						update_user_option( get_current_user_id(), 'media_library_mode', 'list' );

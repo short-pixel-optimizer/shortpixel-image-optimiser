@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\Backup;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -300,7 +301,7 @@ abstract class BackupModel
                // $imageBase = $mainFile->getMeta()->convertMeta()->getReplacementImageBase(); 
                 //$extension = $mainFile->getMeta()->convertMeta()->getFileFormat();
 
-                if (false === is_null($replaceBase) && strlen(trim($replaceBase)) > 0)
+                if (false === is_null($replaceBase) && strlen(trim((string) $replaceBase)) > 0)
                 {
                    //  $imageBase = $sourceFile->getFileBase(); 
                    if ($is_main_file)

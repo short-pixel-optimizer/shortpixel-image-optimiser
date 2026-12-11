@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Model;
 
@@ -321,7 +322,7 @@ class FrontImage
 	{
 		if (! is_null($this->srcset)) {
 			$data = $this->getLazyData('srcset');
-			$data = explode(',', $data); // srcset is multiple images, split.
+			$data = explode(',', (string) $data); // srcset is multiple images, split.
 
 		} else {
 			$data = $this->getLazyData('src');

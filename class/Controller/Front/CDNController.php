@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Controller\Front;
 
@@ -219,7 +220,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 
 		if ('cssjs' == $purge)
 		{
-			$settings->cdn_purge_version = substr(time(), -4, 4); 
+			$settings->cdn_purge_version = substr((string) time(), -4, 4); 
 
 			$result['message'] = __('CDN and JS cache purged', 'shortpixel-image-optimiser');
 		}
@@ -238,7 +239,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 			else
 			{
 				$response = isset($remote_post['body']) ? json_decode($remote_post['body']) : []; 
-				if (property_exists($response, 'Status') && $response->Status == 2 )
+				if (is_object($response) && property_exists($response, 'Status') && $response->Status == 2 )
 				{
 					 $result['message'] = __('Cache purged', 'shortpixel-image-optimiser');
 				}
@@ -287,7 +288,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 		}
 		else
 		{
-			$domain = $purge_domain . '/' . $action . '/' . $key  . '/' . trim($site_domain['host']) . '/' . trim($cdnHost);
+			$domain = $purge_domain . '/' . $action . '/' . $key  . '/' . trim((string) ($site_domain['host'] ?? '')) . '/' . trim($cdnHost);
 		}
 		
 

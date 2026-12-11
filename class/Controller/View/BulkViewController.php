@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -336,7 +337,7 @@ class BulkViewController extends \ShortPixel\ViewController
 			return false;
 
 		 $content = $log->getContents();
-		 $lines = array_filter(explode(';', $content));
+		 $lines = array_filter(explode(';', (string) $content));
 
 		 $output = '';
 

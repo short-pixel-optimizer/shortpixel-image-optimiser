@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\File;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -46,7 +47,8 @@ class DirectoryModel extends \ShortPixel\Model
       $fs = \wpSPIO()->filesystem();
 
       // Test if path actually has someting, otherwise just bail.
-      if (strlen(trim($path ?? '')) == 0)
+      $path = (string) $path; // false (failed realpath) and null both mean 'no path'.
+      if (strlen(trim($path)) == 0)
       {
         $this->path = ''; // prevent various PHP string-function errors
          return false;

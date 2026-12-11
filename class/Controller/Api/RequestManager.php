@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Api;
 
 use ShortPixel\Helper\UtilHelper;
@@ -160,7 +161,7 @@ abstract class RequestManager
 		{
 				if ( is_object($response) && get_class($response) == 'WP_Error' )
 				{
-						$errorMessage = $response->errors['http_request_failed'][0];
+						$errorMessage = (string) ($response->errors['http_request_failed'][0] ?? '');
 						$errorCode = self::STATUS_CONNECTION_ERROR;
             $is_fatal = false;
 

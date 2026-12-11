@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -423,7 +424,7 @@ class AdminController extends \ShortPixel\Controller
                  Log::addDebug('Hook: over timelimit detected, returning', $timelimit);
                  break;
               }
-							sleep($args['wait']);
+							sleep((int) $args['wait']);
 				}
 		}
 
@@ -474,7 +475,7 @@ class AdminController extends \ShortPixel\Controller
         {
            $running = false;
         }
-        sleep($args['wait']);
+        sleep((int) $args['wait']);
 
         $i++;
         if ($args['amount'] > 0 && $i >= $args['amount'])

@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
  namespace ShortPixel\Model\Converter;
 
  if ( ! defined( 'ABSPATH' ) ) {
@@ -311,7 +312,7 @@ class PNGConverter extends MediaLibraryConverter
 
 					$replacementPath = $image->getReplacementPath();
 					Log::addDebug("PNG2JPG doConvert created JPEG at $replacementPath");
-					$newSize = filesize($replacementPath); // This might invoke wrapper but ok
+					$newSize = (int) filesize($replacementPath); // This might invoke wrapper but ok
 
 					if (! is_null($this->virtual_filesize))
 					{
@@ -472,7 +473,7 @@ class PNGConverter extends MediaLibraryConverter
 				$imagePath = $this->imageModel->getFullPath();
 
 				// Check for transparency at the bit path.
-						$contents = file_get_contents($imagePath);
+						$contents = (string) file_get_contents($imagePath);
 						if (stripos($contents, 'PLTE') !== false && stripos($contents, 'tRNS') !== false) {
 								$isTransparent = true;
 						}

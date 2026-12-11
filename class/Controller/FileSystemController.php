@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Controller;
 
@@ -78,7 +79,7 @@ class FileSystemController extends \ShortPixel\Controller
     $filepath = apply_filters('shortpixel_get_attached_file', $filepath, $id);
 
     // Somehow get_attached_file can return other random stuff.
-    if ($filepath === false || strlen($filepath) == 0)
+    if ($filepath === false || strlen((string) $filepath) == 0)
       return false;
 
     $imageObj = new MediaLibraryModel($id, $filepath);
@@ -284,7 +285,7 @@ class FileSystemController extends \ShortPixel\Controller
    *
    * @return DirectoryModel The resolved WP file base directory.
    */
-  public function getWPFileBase()
+  public function getWPFileBase(): DirectoryModel
   {
     if (\wpSPIO()->env()->is_mainsite) {
       $path = (string) $this->getWPAbsPath();
@@ -416,7 +417,7 @@ class FileSystemController extends \ShortPixel\Controller
     $wp_home_path = (string) $this->getWPAbsPath();
     // If the whole WP homepath is still in URL, assume the replace when wrong ( not replaced w/ URL)
     // This happens when file is outside of wp_uploads_dir
-    if (strpos($url, $wp_home_path) !== false) {
+    if (strpos((string) $url, $wp_home_path) !== false) {
 
       // Check if content URL and dir are defined, go look there.
       if (defined('WP_CONTENT_URL') && defined('WP_CONTENT_DIR')) {
@@ -475,7 +476,7 @@ class FileSystemController extends \ShortPixel\Controller
   {
     if (! $this->pathIsURL($url)) {
       //$siteurl = get_option('siteurl');
-      if (strpos($url, get_site_url()) == false) {
+      if (strpos((string) $url, get_site_url()) == false) {
         $url = get_site_url(null, $url);
       }
     }
@@ -494,6 +495,7 @@ class FileSystemController extends \ShortPixel\Controller
    */
   public function pathIsUrl($path)
   {
+    $path = (string) $path; // Callers pass false for non-image attachments (wp_get_original_image_path).
     $is_http = (substr($path, 0, 4) == 'http') ? true : false;
     $is_https = (substr($path, 0, 5) == 'https') ? true : false;
     $is_neutralscheme = (substr($path, 0, 2) == '//') ? true : false; // when URL is relative like //wp-content/etc

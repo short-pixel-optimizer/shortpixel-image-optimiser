@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Model\Image;
 
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;

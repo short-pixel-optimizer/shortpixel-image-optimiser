@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 use ShortPixel\Controller\Api\RequestManager;
@@ -330,7 +331,7 @@ class ResponseController
 						 }
 					 break;
            case RequestManager::STATUS_NOT_API:
-              $action = (property_exists($item, 'action')) ? ucfirst($item->action) : __('Action', 'shortpixel-image-optimiser');
+              $action = (property_exists($item, 'action')) ? ucfirst((string) $item->action) : __('Action', 'shortpixel-image-optimiser');
               $filename = (property_exists($item, 'fileName')) ? $item->fileName : '';
               $text = sprintf(__('%s completed for %s', 'shortpixel-image-optimiser'), $action, $item->fileName);
            break;

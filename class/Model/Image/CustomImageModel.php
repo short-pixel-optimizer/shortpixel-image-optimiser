@@ -45,7 +45,7 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
 
     /** @var bool Always true for custom images; there is no parent/thumbnail hierarchy. */
     protected $is_main_file = true;
-    
+    /** @var string  Name of thumbnail / image */
     public $name = ImageModel::IMAGE_TYPE_MAIN; 
 
 		/** @var array Settings overrides applied by the UI (e.g. forced smartcrop value). */
@@ -63,6 +63,7 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
 		 */
     public function __construct($id)
     {
+        $id = (int) $id; // IDs from the shortpixel_meta table arrive as numeric strings.
         $this->id = $id;
 
         if ($id > 0)
@@ -390,11 +391,13 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
      * @param string $type Either 'webp' or 'avif'.
      * @return string[] Single-element URL list when a companion is still needed; empty otherwise.
      */
-    public function getOptimizeFileType($type = 'webp')
+    public function getOptimizeFileType($type = 'webp'): array
     {
         // Pdf files can't have special images.
         if ($this->getExtension() == 'pdf')
-          return array();
+        {
+          return [];
+        }
 
         if ($type == 'webp')
         {
@@ -402,7 +405,12 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
         }
         elseif ($type == 'avif')
         {
-            $types = $this->getAvifs();
+          $types = $this->getAvifs();
+        }
+        else 
+        {
+          Log::addWarn('CustomImageModel - Asking wrong Type' . $type);
+           return []; 
         }
 
         $toOptimize = array();
@@ -646,7 +654,7 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
        if ( ! is_null($result)  )
        {
           $this->in_db = true;
-          $this->id = $result;
+          $this->id = (int) $result;
           if ($load)
             $this->loadMeta();
        }
@@ -748,7 +756,7 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
           $timestamp = $this->getMeta('tsAdded');
 
         $itemDate = new \DateTime();
-        $itemDate->setTimestamp($timestamp);
+        $itemDate->setTimestamp((int) $timestamp);
 
 
         try{
@@ -881,10 +889,10 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
 
       $optimized = new \DateTime();
 
-      $optimized->setTimestamp($metaObj->tsOptimized ?? time());
+      $optimized->setTimestamp((int) ($metaObj->tsOptimized ?? time())); // strtotime() gives false for NULL columns.
 
       $added = new \DateTime();
-      $added->setTimeStamp($metaObj->tsAdded ?? time());
+      $added->setTimeStamp((int) ($metaObj->tsAdded ?? time()));
 
 			$extra_info = array();
 			if ($this->getMeta('webp') === self::FILETYPE_BIGGER)
@@ -1030,7 +1038,7 @@ class CustomImageModel extends \ShortPixel\Model\Image\ImageModel
      * is accepted for signature compatibility only.
      *
      * @param bool $int Accepted for compatibility with ImageModel::getImprovement(); ignored.
-     * @return float|null Percentage improvement, or null when never optimized.
+     * @return int Percentage improvement, or null when never optimized.
      */
     public function getImprovement($int = false) : int
     {

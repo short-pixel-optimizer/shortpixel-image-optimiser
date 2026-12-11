@@ -2,7 +2,6 @@
 declare(strict_types=1);
 namespace ShortPixel\Model\Image;
 
-
 if ( ! defined( 'ABSPATH' ) ) {
  exit; // Exit if accessed directly.
 }
@@ -146,10 +145,10 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
 
     // NOTE: The properties below are runtime-derived. Persistent state lives on $image_meta.
     /** @var string|int|null Image width in pixels; lazily populated by setImageSize(). */
-    protected $width;
+    protected ?int $width = null;
 
     /** @var string|int|null Image height in pixels; lazily populated by setImageSize(). */
-    protected $height;
+    protected ?int $height = null;
 
     /** @var string|null MIME type string of the underlying file. */
     protected $mime;
@@ -158,7 +157,7 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
     protected $error_message;
 
     /** @var int|null Image identifier; unique only when combined with $imageType. */
-    protected $id;
+    protected ?int $id = null;
 
     /** @var string|int|null One of the IMAGE_TYPE_* constants. */
 		protected $imageType;
@@ -299,6 +298,7 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
     protected function setImageSize()
     {
       // to prevent is_null check on get to loop if something is off.
+      /* strict types, width to false is not proper int. Check if something spoils because of this.
       if (is_null($this->width))
       {
         $this->width = false;
@@ -306,7 +306,7 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
       if (is_null($this->height))
       {
         $this->height = false;
-      }
+      } */
 
       if (! $this->isExtensionExcluded() && $this->isImage() && $this->is_readable() && ! $this->is_virtual() )
       {
@@ -2097,9 +2097,9 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
       $result['url'] = $url; // select which url to use.
 
 		 // Check if the image is not excluded
-		 $imageOk = ($this->isProcessable(true) || $this->isOptimized()) ? true : false ;
+		 $imageOk = ($this->isProcessable() || $this->isOptimized()) ? true : false ;
 
-		 $result['image'] = $this->isProcessable(true);
+		 $result['image'] = $this->isProcessable();
 		 $result['webp']  = ($imageOk && $this->isProcessableFileType('webp')) ? true : false;
 		 $result['avif']  = ($imageOk && $this->isProcessableFileType('avif')) ? true : false;
 

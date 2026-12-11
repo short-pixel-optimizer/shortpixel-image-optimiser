@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Controller\Optimizer;
 
 if (! defined('ABSPATH')) {
@@ -896,10 +896,10 @@ class OptimizeAiController extends OptimizerBase
             $baseFileObj = $files['files'][$imageModel->getImageKey('main')];
         }
 
-        $source_url = $url;
+        $source_url = (string) $url;
         $base_filename = $baseFileObj->getFileBase();
 
-        $base_url = parse_url($url, PHP_URL_PATH);
+        $base_url = (string) parse_url((string) $url, PHP_URL_PATH);
         $base_url = trailingslashit(dirname($base_url));
 
         $target_filename = str_replace(
@@ -1265,8 +1265,8 @@ class OptimizeAiController extends OptimizerBase
                 $attached_file = $metadata['file'];
             }
 
-            $filebase = trailingslashit(pathinfo($attached_file, PATHINFO_DIRNAME));
-            $new_attached_file = $filebase . $this->replaceFileBaseInPath(basename($attached_file), $old_file, $new_file);
+            $filebase = trailingslashit(pathinfo((string) $attached_file, PATHINFO_DIRNAME));
+            $new_attached_file = $filebase . $this->replaceFileBaseInPath(basename((string) $attached_file), $old_file, $new_file);
 
             if (true === $dry_run) {
                 Log::addInfo('Dry Run - would update attached file with ' . $new_attached_file);
@@ -1425,6 +1425,7 @@ class OptimizeAiController extends OptimizerBase
                 $matches = $this->fetchImageMatches($content);
                 $sources = [];
                 $replaces = [];
+                $replaced_content = []; 
 
                 $image_filebase = ($imageModel->isScaled()) ? $imageModel->getOriginalFile()->getFileBase() : $imageModel->getFileBase();
 
@@ -1442,7 +1443,7 @@ class OptimizeAiController extends OptimizerBase
                     // compare the basename with an anchored regex that allows
                     // typical thumbnail suffixes.
                     $path = parse_url($src, PHP_URL_PATH);
-                    $basename = basename($path);
+                    $basename = basename((string) $path);
                     $ext = preg_quote($imageModel->getExtension(), '/');
                     $pattern = '/^' . preg_quote($image_filebase, '/') . '(-\d+x\d+|-scaled)?\.' . $ext . '$/i';
                     if (preg_match($pattern, $basename) !== 1) {
@@ -1467,7 +1468,7 @@ class OptimizeAiController extends OptimizerBase
                             $do_replace = true;
                             $replaced_content['alt'] = $aiData['alt'];
                         } elseif ($contentReplace === 'missing') {
-                            if (trim($frontImage->alt) == trim($prevAlt)) {
+                            if (trim((string) $frontImage->alt) == trim((string) $prevAlt)) {
                                 $frontImage->alt = $aiData['alt'];
                                 $do_replace = true;
                                 $replaced_content['alt'] = $aiData['alt'];
@@ -1512,8 +1513,10 @@ class OptimizeAiController extends OptimizerBase
                     $content = $replacer2->replaceContent($content, $sources, $replaces, false, true);
                     $replacer2->Updater()->updatePost($post_id, $content);
 
-
-                    $result_replaced_content[$post_id] = $replaced_content;
+                    if (isset($replaced_content) && count($replaced_content) > 0)
+                    {
+                        $result_replaced_content[$post_id] = $replaced_content;
+                    }
 
                 }
             } // foreach 

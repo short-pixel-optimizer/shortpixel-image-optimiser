@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\File;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -23,10 +24,10 @@ class FileModel extends \ShortPixel\Model
 {
 
   // File info
-  protected $fullpath = null;
-  protected $rawfullpath = null;
-  protected $filename = null; // filename + extension
-  protected $filebase = null; // filename without extension
+  protected ?string $fullpath = null;
+  protected ?string $rawfullpath = null;
+  protected ?string $filename = null; // filename + extension
+  protected ?string $filebase = null; // filename without extension
   protected $directory = null;
   protected $extension = null;
   protected $mime = null;
@@ -61,6 +62,11 @@ class FileModel extends \ShortPixel\Model
   /** Creates a file model object. FileModel files don't need to exist on FileSystem */
   public function __construct($path)
   {
+		// WordPress path functions return false for missing files (e.g. the original of a non-image attachment).
+		if (false === $path)
+		{
+			$path = '';
+		}
 		$this->rawfullpath = $path;
 
 		if (is_null($path))
@@ -373,7 +379,7 @@ class FileModel extends \ShortPixel\Model
           return true; // assume without check, that extension says what it is.
         }
 
-        if (strpos($this->mime, 'image') !== false)
+        if (strpos((string) $this->mime, 'image') !== false)
             return true;
         else
           return false;
@@ -417,7 +423,7 @@ class FileModel extends \ShortPixel\Model
 		}
     elseif ($this->exists() && false === $this->is_virtual() )
 		{
-       $this->filesize = filesize($this->fullpath);
+       $this->filesize = (int) filesize($this->fullpath);
 			 return $this->filesize;
 		}
     elseif (true === $this->is_virtual())
@@ -692,7 +698,7 @@ class FileModel extends \ShortPixel\Model
 				if (false === $this->mime)
 				{
 					 $image_data = wp_check_filetype_and_ext($this->getFullPath(), $this->getFileName());
-					 if (is_array($image_data) && isset($image_data['type']) && strlen($image_data['type']) > 0)
+					 if (is_array($image_data) && isset($image_data['type']) && strlen((string) $image_data['type']) > 0)
 					 {
 						 $this->mime = $image_data['type'];
 					 }
@@ -1019,9 +1025,10 @@ class FileModel extends \ShortPixel\Model
         /* Check if the last part of abspath and first part of path are overlapping.  This can happen at sites where the 
         app path is relative to root, but also included in the abspath ( ie /app/etc ) on bedrock installs. Try to remove the overlap */
         $overlap = null;
-        $maxOverlap = min(strlen($abspath), strlen($path));
+        $abspathString = (string) $abspath;
+        $maxOverlap = min(strlen($abspathString), strlen($path));
         for ($i = $maxOverlap; $i > 0; $i--) {
-            if (substr($abspath, -$i) === substr($path, 0, $i)) {
+            if (substr($abspathString, -$i) === substr($path, 0, $i)) {
                 $overlap = $i;
                 break;
             }
@@ -1029,7 +1036,7 @@ class FileModel extends \ShortPixel\Model
         // Combine paths, removing the overlap
         if ($overlap !== null && is_int($overlap))
         {
-          $fullpath = rtrim($abspath) . substr($path, $overlap);
+          $fullpath = rtrim($abspathString) . substr($path, $overlap);
         }
         else  // just glue then. 
         {

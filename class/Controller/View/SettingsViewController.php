@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -1494,7 +1495,7 @@ class SettingsViewController extends \ShortPixel\ViewController
 
           if ($type == 'regex-name' || $type == 'regex-path')
           {
-            if ( @preg_match($pattern, false) === false)
+            if ( @preg_match((string) $pattern, '') === false)
             {
                $accepted[$index]['has-error'] = true;
                Notice::addWarning(sprintf(__('Regular Expression Pattern %s returned an error. Please check if the expression is correct. %s * Special characters should be escaped. %s * A regular expression must be contained between two slashes  ', 'shortpixel-image-optimiser'), $pattern, "<br>", "<br>" ));

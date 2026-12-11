@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\Backup;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -429,7 +430,7 @@ class LocalBackupModel extends BackupModel
                     }
                                         
                     // Update the cache with the new backup file path
-                    $newImageName = str_replace($oldBaseFileName, $newBaseFileName, $imageName);
+                    $newImageName = str_replace($oldBaseFileName, $newBaseFileName, (string) $imageName);
                     $newBackupFiles[$newImageName] = [
                          'has_backup' => $backupData['has_backup'],
                          'file' => $newBackupPath,
@@ -600,6 +601,7 @@ class LocalBackupModel extends BackupModel
        */
       private function getBackupName($imageName, $sourceFile) : string
       {
+         $imageName = (string) $imageName; // Numeric WP size names arrive as int array keys.
          $imageType = $sourceFile->get('imageType');
 
 

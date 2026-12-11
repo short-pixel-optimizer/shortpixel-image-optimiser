@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Controller\Optimizer;
 
@@ -270,7 +271,7 @@ class OptimizeController extends OptimizerBase
 
     // For now here, see how that goes
     $responseMessage = ResponseController::formatQItem($qItem);
-    if ($responseMessage !== false && strlen($responseMessage) > 0) {
+    if ($responseMessage !== false && strlen((string) $responseMessage) > 0) {
       $qItem->addResult([
         'message' => $responseMessage,
       ]);

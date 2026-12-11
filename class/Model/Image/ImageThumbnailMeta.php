@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\Image;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,13 +19,13 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 class ImageThumbnailMeta
 {
 	/** @var int|null Primary key of the record in the shortpixel_postmeta table, or null if not yet saved. */
-	public $databaseID = null;
+	public ?int $databaseID = null;
 	/** @var int Optimization status code (see ImageModel::FILE_STATUS_* constants). */
-  public $status = 0;
+  public int $status = 0;
 	/** @var int|null Compression type used (0 = lossless, 1 = lossy, 2 = glossy), or null if unknown. */
-  public $compressionType;
+  public ?int $compressionType = null;
 	/** @var int|null File size in bytes after optimization, or null if not yet optimized. */
-  public $compressedSize;
+  public ?int $compressedSize = null;
 	/** @var int|null File size in bytes before optimization, or null if not recorded. */
   public $originalSize;
 //  public $improvement;
@@ -64,6 +65,7 @@ class ImageThumbnailMeta
   /** @var float|null Saved compression improvement percentage, used only by CustomImageModel. */
   public $customImprovement;
 
+  /** @var DateTime Dateformatted value when the metadata was saved last time */
   public $lastSave; 
 
   /**
@@ -94,12 +96,56 @@ class ImageThumbnailMeta
         if ($property == 'customImprovement')
         {  continue;  }
 
-
         if (property_exists($this, $property))
         {
+          // The database and stored JSON hold numbers as strings; only the int-typed
+          // properties are cast, so untyped ones (file names, webp/avif) keep their value.
+          $intProperties = $this->getIntProperties();
+          if (isset($intProperties[$property]))
+          {
+            if (is_numeric($value))
+            {
+              $value = (int) $value;
+            }
+            elseif (true === $intProperties[$property]) // nullable: '', false and null mean unknown.
+            {
+              $value = null;
+            }
+            else // not nullable (status): keep the default instead of an invalid value.
+            {
+              continue;
+            }
+          }
           $this->$property = $value;
         }
      }
+  }
+
+  /** @var array<string, array<string, bool>> Per class: int-typed property name => allows null. */
+  private static $intPropertyCache = [];
+
+  /**
+   * Names of the properties declared as int or ?int, mapped to whether they allow null.
+   *
+   * @return array<string, bool>
+   */
+  private function getIntProperties(): array
+  {
+     $class = static::class;
+     if (! isset(self::$intPropertyCache[$class]))
+     {
+        $properties = [];
+        foreach ((new \ReflectionClass($this))->getProperties() as $reflectionProperty)
+        {
+           $type = $reflectionProperty->getType();
+           if ($type instanceof \ReflectionNamedType && 'int' === $type->getName())
+           {
+              $properties[$reflectionProperty->getName()] = $type->allowsNull();
+           }
+        }
+        self::$intPropertyCache[$class] = $properties;
+     }
+     return self::$intPropertyCache[$class];
   }
 
 
@@ -121,7 +167,7 @@ class ImageThumbnailMeta
        if ($property == 'customImprovement')
        {  continue;  }
 
-			 if ($property == 'convertMeta' && is_null($this->convertMeta))
+			 if ($property == 'convertMeta' && property_exists($this, 'convertMeta') && is_null($this->convertMeta))
 			 {
 				 	continue;
 			 }
@@ -129,9 +175,6 @@ class ImageThumbnailMeta
 			 		$class->$property = $this->$property->toClass();
 					continue;
 			 }
-      // if (is_null($value)) // don't save default / values without init.
-       //   continue;
-
 
        $class->$property = $this->$property;
      }

@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if (! defined('ABSPATH')) {
@@ -126,7 +126,7 @@ class AjaxController
 		$bulkSecret = $cacheControl->getItem('bulk-secret');
 
 		$secretKey = $bulkSecret->getValue();
-		if (is_null($secretKey) || strlen($secretKey) == 0 || $secretKey === 'null') {
+		if (is_null($secretKey) || strlen((string) $secretKey) == 0 || $secretKey === 'null') {
 			$secretKey = false;
 		}
 		return $secretKey;
@@ -251,7 +251,6 @@ class AjaxController
 		$json->status = true;
 
 		return $json;
-		// $this->send($json);
 	}
 
 	/**
@@ -352,9 +351,7 @@ class AjaxController
 		$json = new \stdClass;
 		foreach ($typeArray as $type) {
 			$json->$type = new \stdClass;
-			//      $json->$type->id = $id;  // This one is off because item_id belongs to results -> itemResult.
 			$json->$type->results = null;
-			//      $json->$type->is_error = false;
 			$json->status = false;
 		}
 
@@ -375,10 +372,11 @@ class AjaxController
 				$json = $this->getItemEditWarning($json, $data);
 				break;
 			case 'getComparerData':
-				$json = $this->getComparerData($json, $data);
+				// This function sends JSON by itself
+				$this->getComparerData($json, $data);
 				break;
 			case 'getItemView':
-				$json = $this->getItemView($json, $data);
+				$json = $this->getItemView();
 				break;
 			case 'markCompleted':
 				$json = $this->markCompleted($json, $data);
@@ -430,7 +428,8 @@ class AjaxController
 				break;
 			case 'startBulk':
 				$this->checkActionAccess($action, 'is_editor');
-				$json = $this->startBulk($json, $data);
+				// This sends JSON by itself.
+				$this->startBulk($json, $data);
 				break;
 			case 'startRestoreAll':
 				$this->checkActionAccess($action, 'is_admin_user');
@@ -939,11 +938,11 @@ class AjaxController
 	 *
 	 * @return \stdClass JSON response object.
 	 */
-	protected function optimizeItem()
+	protected function optimizeItem($json, $data)
 	{
 		$id = intval($_POST['id']);
 		$type = isset($_POST['type']) ? sanitize_text_field($_POST['type']) : 'media';
-		$compressionType = isset($_POST['compressionType']) ? sanitize_text_field($_POST['compressionType']) : false; 
+		$compressionType = isset($_POST['compressionType']) ? intval($_POST['compressionType']) : false; 
 		$flags = isset($_POST['flags']) ? sanitize_text_field($_POST['flags']) : false;
 
 		$mediaItem = $this->getMediaItem($id, $type);
@@ -957,8 +956,7 @@ class AjaxController
 		}
 
 		$control = new QueueController();
-		$json = new \stdClass;
-		$json->$type = new \stdClass;
+
 
 		$args = [];
 
@@ -1038,7 +1036,7 @@ class AjaxController
 		if ('import' === $action)
 		{
 			$importdata = (isset($_POST['importData'])) ? sanitize_text_field(trim($_POST['importData'])) : false; 
-			$importdata = stripslashes($importdata); 
+			$importdata = stripslashes((string) $importdata); 
 			$importdata = trim($importdata); 
 
 			if (false === $importdata || 0 == strlen($importdata))
@@ -2189,7 +2187,7 @@ class AjaxController
 	{
 		$id = get_transient('spio_settings_ai_example_id');
 
-		$attach_id = null; 
+		$attach_id = $generated = $original = null; 
 		if (false === $id || ! is_numeric($id))
 		{
 			$item = AiDataModel::getMostRecent();
@@ -2200,6 +2198,7 @@ class AjaxController
 		}
 		else
 		{
+			$id = (int) $id; // Transients come back from the options table as strings.
 			$item = AiDataModel::getModelByAttachment($id);
 			$attach_id = $id; 
 		}
@@ -2684,7 +2683,7 @@ class AjaxController
 
 		$settings = \wpSPIO()->settings();
 
-		$sendback = wp_get_referer();
+		$sendback = (string) wp_get_referer();
 		// sanitize the referring webpage location
 		$sendback = preg_replace('|[^a-z0-9-~+_.?#=&;,/:]|i', '', $sendback);
 

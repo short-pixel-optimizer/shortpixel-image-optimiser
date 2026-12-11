@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 use ShortPixel\Controller\Backup\BackupController;
@@ -545,7 +546,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
             {
 							$size = $thumbObj->get('size');
 
-              $display_size = ucfirst(str_replace("_", " ", $size));
+              $display_size = ucfirst(str_replace("_", " ", (string) $size));
 
               if ($thumbObj === false)
               {

@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -493,7 +494,7 @@ class OtherMediaViewController extends \ShortPixel\ViewController
           $total = $this->total_items;
           $per_page = $this->items_per_page;
 
-          $pages = ceil($total / $per_page);
+          $pages = (int) ceil($total / $per_page);
 
           if ($pages <= 1)
             return false; // no pages.
@@ -564,7 +565,7 @@ class OtherMediaViewController extends \ShortPixel\ViewController
                 "%s<input class='current-page' id='current-page-selector' type='text' name='paged' value='%s' size='%d' aria-describedby='table-paging' /><span class='tablenav-paging-text'>",
                 '<label for="current-page-selector" class="screen-reader-text">' . esc_html__( 'Current Page', 'shortpixel-image-optimiser' ) . '</label>',
                 $current,
-                strlen( $pages )
+                strlen( (string) $pages )
             );
 
             $html_total_pages = sprintf( "<span class='total-pages'>%s</span>", number_format_i18n( $pages ) );
@@ -818,7 +819,7 @@ class OtherMediaViewController extends \ShortPixel\ViewController
           $timestamp = $item->getMeta('tsAdded');
 
         $date = new \DateTime();
-        $date->setTimestamp($timestamp);
+        $date->setTimestamp((int) $timestamp);
 
         $display_date = UiHelper::formatDate($date);
 

@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Model\Converter;
 
@@ -194,7 +195,7 @@ abstract class MediaLibraryConverter extends Converter
 			$new_metadata = wp_generate_attachment_metadata($attach_id, $newFile->getFullPath());
 		} else { // when not regenarting the metadata, ie bmp
 			$file = $metadata['file'];
-			$replace = str_replace($fromExt, $toExt, $file);
+			$replace = str_replace($fromExt, $toExt, (string) $file);
 			$new_metadata = array('file' => $replace);
 		}
 

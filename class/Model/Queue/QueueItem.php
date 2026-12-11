@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\Queue;
 
 if (!defined('ABSPATH')) {
@@ -764,7 +765,7 @@ class QueueItem
          
        }
 
-       if (false === is_null($args['newFileName']) && strlen($args['newFileName']) > 0)
+       if (false === is_null($args['newFileName']) && strlen((string) $args['newFileName']) > 0)
        {
           $paramlist['newFileName'] = $args['newFileName']; 
        }
@@ -833,7 +834,7 @@ class QueueItem
       
       $url = $originalFile->getUrl(); 
 
-      if (false === is_null($args['newFileName']) && strlen($args['newFileName']) > 0)
+      if (false === is_null($args['newFileName']) && strlen((string) $args['newFileName']) > 0)
       {
          $paramlist['newFileName'] = $args['newFileName']; 
       }

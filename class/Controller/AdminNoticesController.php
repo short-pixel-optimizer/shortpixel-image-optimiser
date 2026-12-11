@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -74,7 +75,7 @@ class AdminNoticesController extends \ShortPixel\Controller
         }
         add_action('admin_notices', array($this, 'check_admin_notices'), 5); // run before the plugin admin notices
 
-				$this->initNotices();
+		$this->initNotices();
     }
 
     /**
@@ -424,7 +425,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
            if (isset($offer['suppressedafter']))
            {
-              $time = strtotime($offer['suppressedafter']); 
+              $time = strtotime((string) $offer['suppressedafter']); 
               if ($time === false || $time <= time() )
               {
                 continue; 
@@ -693,7 +694,7 @@ class AdminNoticesController extends \ShortPixel\Controller
         $notice = '';
         $matches = null;
 
-        if ( preg_match( $notices_pattern, $content, $matches ) ) {
+        if ( preg_match( $notices_pattern, (string) $content, $matches ) ) {
 
             if (! isset($matches[1]))
                 return ''; // no update texts.
@@ -728,7 +729,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
             foreach($versions as $version => $line)
             {
-                if (version_compare(SHORTPIXEL_IMAGE_OPTIMISER_VERSION, $version, '<') && version_compare($version, $new_version, '<='))
+                if (version_compare(SHORTPIXEL_IMAGE_OPTIMISER_VERSION, (string) $version, '<') && version_compare((string) $version, (string) $new_version, '<='))
                 {
                     $notice .= '<span>';
                     $notice .= $this->markdown2html( $line );
