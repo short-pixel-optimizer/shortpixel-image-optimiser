@@ -105,10 +105,10 @@ class PageConverter extends \ShortPixel\Controller
        $env->is_croncall,
     ];
 
-		if ($env->is_admin || $env->is_ajaxcall || $env->is_jsoncall || $env->is_croncall )
-		{
+	if ($env->is_admin || $env->is_ajaxcall || $env->is_jsoncall || $env->is_croncall )
+	{
 			return false;
-		}
+	}
 
     // Beaver Builder
     if (isset($_GET['fl_builder']))
@@ -208,6 +208,13 @@ class PageConverter extends \ShortPixel\Controller
 		 {
 				return false;
 		 }
+
+		// REST is known only after 'parse_request', which comes after 'init' where the buffer starts.
+    	// This runs at buffer flush / filter time, when REST_REQUEST is defined.
+		if (wpSPIO()->env()->isRestRequest())
+		{
+			return false;
+		}
 		 return true;
 	}
 

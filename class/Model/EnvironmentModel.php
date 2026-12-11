@@ -15,28 +15,28 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 class EnvironmentModel extends \ShortPixel\Model
 {
     // Server and PHP
-    public $is_nginx;
-    public $is_apache;
-    public $is_gd_installed;
-    public $is_imagick_installed;
-    public $is_curl_installed;
-    private $disabled_functions = array();
+    public bool $is_nginx;
+    public bool $is_apache;
+    public bool $is_gd_installed;
+    public bool $is_imagick_installed;
+    public bool $is_curl_installed;
+    private array $disabled_functions = [];
 
     // MultiSite
-    public $is_multisite;
-    public $is_mainsite;
+    public bool $is_multisite;
+    public bool $is_mainsite;
     /** @var bool True when the request runs in the network admin area (false during AJAX requests). */
     public $is_network_admin;
 
     // Integrations
-    public $has_nextgen;
+    public bool $has_nextgen;
 
     // WordPress
-    public $is_front = false;
-    public $is_admin = false;
-    public $is_ajaxcall = false;
-		public $is_jsoncall = false;
-		public $is_croncall = false;
+    public bool $is_front = false;
+    public bool $is_admin = false;
+    public bool $is_ajaxcall = false;
+		public bool $is_jsoncall = false;
+		public bool $is_croncall = false;
 
     private $screen_is_set = false;
     public $is_screen_to_use = false; // where shortpixel optimizer loads
@@ -316,6 +316,7 @@ class EnvironmentModel extends \ShortPixel\Model
 
     $this->is_ajaxcall = wp_doing_ajax();
 		$this->is_jsoncall = wp_is_json_request();
+    
 		$this->is_croncall = wp_doing_cron();
 
     $this->is_debug = Log::debugIsActive();
@@ -324,6 +325,17 @@ class EnvironmentModel extends \ShortPixel\Model
       $this->is_autoprocess = true;
 
 
+
+  }
+
+  public function isRestRequest()
+  {
+
+    if (function_exists('wp_is_serving_rest_request')) // WP 6.5+
+    {
+        return wp_is_serving_rest_request();
+    }
+    return defined('REST_REQUEST') && REST_REQUEST;
 
   }
 
