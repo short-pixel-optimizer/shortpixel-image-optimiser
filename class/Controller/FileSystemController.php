@@ -384,6 +384,7 @@ class FileSystemController extends \ShortPixel\Controller
 
     $is_multi_site = $this->env->is_multisite;
     $is_main_site =  $this->env->is_mainsite;
+    $url = null;
 
     // stolen from wp_get_attachment_url
     if (($uploads = wp_get_upload_dir()) && (false === $uploads['error'] || strlen(trim($uploads['error'])) == 0)) {
@@ -488,12 +489,18 @@ class FileSystemController extends \ShortPixel\Controller
    * Check if a given string looks like a URL rather than a filesystem path.
    *
    * Detects http/https prefixes, protocol-relative URLs (//), and custom schemes
-   * such as those used by S3 offload plugins.
+   * such as those used by S3 offload plugins. Those stay URLs, so FileModel
+   * handles them as virtual files and never runs file functions on them
+   * (through a remote stream wrapper every such call is an HTTP request).
+   *
+   * The exception is a path on a stream wrapper that works as a local file
+   * system, such as the uploads folder on WordPress VIP
+   * (`vip://wp-content/uploads`): see isStreamWrapperPath().
    *
    * @param string $path The path or URL string to check.
    * @return bool True if the string appears to be a URL, false otherwise.
    */
-  public function pathIsUrl($path)
+  public function pathIsUrl($path): bool
   {
     $path = (string) $path; // Callers pass false for non-image attachments (wp_get_original_image_path).
     $is_http = (substr($path, 0, 4) == 'http') ? true : false;
@@ -501,11 +508,67 @@ class FileSystemController extends \ShortPixel\Controller
     $is_neutralscheme = (substr($path, 0, 2) == '//') ? true : false; // when URL is relative like //wp-content/etc
     $has_urldots = (strpos($path, '://') !== false) ? true : false; // Like S3 offloads
 
+    if (true === $this->isStreamWrapperPath($path))
+    {
+      return false;
+    }
+
     if ($is_http || $is_https || $is_neutralscheme || $has_urldots)
       return true;
     else
       return false;
   }
+
+  /**
+   * Whether a path lives on a stream wrapper that is used as a local file
+   * system, so FileModel / DirectoryModel treat it as a path and run the
+   * file functions on it (through the wrapper).
+   *
+   * True only when all of these hold:
+   *   - the scheme is registered as a stream wrapper (wp_is_stream());
+   *   - it is not one of PHP's own wrappers, nor http(s);
+   *   - the wrapper is local: stream_is_local() is true. A wrapper registered
+   *     with STREAM_IS_URL is remote. The object-storage wrappers all are
+   *     (AWS SDK and WP Offload Media's s3 / s3<region>, Google Cloud
+   *     Storage's gs / gs<region>, Human Made S3-Uploads' s3);
+   *   - the scheme is not listed by `shortpixel/filesystem/remote_stream_schemes`.
+   *     Offloader adds the scheme of a detected offloader's uploads folder
+   *     there, for a remote wrapper registered without STREAM_IS_URL.
+   *
+   * Every remote wrapper therefore stays a URL in pathIsUrl() and its files
+   * stay virtual.
+   *
+   * @param string $path The path to check.
+   * @return bool True when the path is on a local stream wrapper.
+   */
+  public function isStreamWrapperPath($path): bool
+  {
+    $path = (string) $path;
+    $pos = strpos($path, '://');
+    if (false === $pos || 'http' === substr($path, 0, 4) || false === wp_is_stream($path))
+      return false;
+
+    $scheme = strtolower(substr($path, 0, $pos));
+    if (in_array($scheme, array('file', 'ftp', 'ftps', 'phar', 'data', 'php', 'glob',
+       'compress.zlib', 'compress.bzip2', 'zip', 'expect', 'ssh2.sftp', 'ssh2.scp', 'rar', 'ogg'), true))
+      return false;
+
+    if (false === stream_is_local($path))
+      return false;
+
+    /**
+     * Schemes whose stream wrapper is remote even though it is registered
+     * without STREAM_IS_URL. Paths on them are handled as virtual files.
+     *
+     * @param string[] $schemes Lowercase schemes, without '://'.
+     */
+    $remote_schemes = apply_filters('shortpixel/filesystem/remote_stream_schemes', array());
+    if (is_array($remote_schemes) && in_array($scheme, array_map('strtolower', $remote_schemes), true))
+      return false;
+
+    return true;
+  }
+
 
   /**
    * Sort an array of FileModel or DirectoryModel objects alphabetically by name.

@@ -38,24 +38,25 @@ class EnvironmentModel extends \ShortPixel\Model
 		public bool $is_jsoncall = false;
 		public bool $is_croncall = false;
 
-    private $screen_is_set = false;
-    public $is_screen_to_use = false; // where shortpixel optimizer loads
-    public $is_our_screen = false; // where shortpixel hooks in more complicated functions.
-		public $is_gutenberg_editor = false;
-    public $is_classic_editor = false;
-    public $is_bulk_page = false; // ShortPixel bulk screen.
-    public $screen_id = false;
+    private bool $screen_is_set = false;
+    public bool $is_screen_to_use = false; // where shortpixel optimizer loads
+    public bool $is_our_screen = false; // where shortpixel hooks in more complicated functions.
+		public bool $is_gutenberg_editor = false;
+    public bool $is_classic_editor = false;
+    public bool $is_bulk_page = false; // ShortPixel bulk screen.
+    
+    public ?string $screen_id = null;
 
     // Debug flag
-    public $is_debug = false;
+    public bool $is_debug = false;
 		// Is the plugin configured to automatically optimize on upload hook?
-    public $is_autoprocess = false;
+    public bool  $is_autoprocess = false;
 
     protected static $instance;
 
-    public $executionLimit;
-    public $executionStart;
-    public $memoryLimit;
+    public int $executionLimit;
+    public int $executionStart;
+    public int $memoryLimit;
 
 
   /**

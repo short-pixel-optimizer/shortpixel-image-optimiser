@@ -132,6 +132,11 @@ class UtilHelper
    *
    * An empty path (or null, for a FileModel built without a path) returns ''.
    *
+   * A path on a local stream wrapper (FileSystemController::isStreamWrapperPath(),
+   * e.g. `vip://wp-content/uploads`) keeps its `scheme://` prefix and only the
+   * part after it is normalised; collapsing the "//" would turn it into a
+   * relative path that is no longer on the wrapper.
+   *
    * @param string|null $path Filesystem path to normalise.
    * @return string Normalised path without empty, "." or ".." segments.
    */
@@ -139,6 +144,12 @@ class UtilHelper
   {
     if (null === $path || '' === $path) {
       return '';
+    }
+
+    if (\wpSPIO()->filesystem()->isStreamWrapperPath($path)) {
+      list($scheme, $rest) = explode('://', $path, 2);
+      $rest = ('' === $rest) ? '' : ltrim(self::spNormalizePath('/' . $rest), '/');
+      return $scheme . '://' . $rest;
     }
 
     $path = preg_replace('|(?<=.)/+|', '/', $path);

@@ -121,10 +121,17 @@ class EnvironmentModelTest extends WP_UnitTestCase {
 	 * elapsed >= round(limit * apply_filters('spio/process/max_execution', 90) / 100).
 	 * We control executionStart via reflection so we can exercise both
 	 * branches deterministically.
+	 *
+	 * freshEnv() skips the constructor, so setServer() never initialises the
+	 * typed int properties: every test sets executionLimit too, because
+	 * IsOverTimeLimit() reads it for its default even when 'limit' is passed.
+	 * Where the outcome allows it, executionLimit is set to a value that
+	 * would give the opposite result, proving the 'limit' argument wins.
 	 */
 
 	public function test_IsOverTimeLimit_returns_false_when_limit_is_zero() {
 		$env = $this->freshEnv();
+		$env->executionLimit = 60;
 		$env->executionStart = time();
 		$this->assertFalse( $env->IsOverTimeLimit( array( 'limit' => 0 ) ) );
 	}
@@ -132,6 +139,7 @@ class EnvironmentModelTest extends WP_UnitTestCase {
 	public function test_IsOverTimeLimit_returns_false_when_elapsed_is_zero_or_negative() {
 		$env = $this->freshEnv();
 		// Start "just now" so elapsed can only be 0 or 1 for this fast test.
+		$env->executionLimit = 60;
 		$env->executionStart = time();
 		$this->assertFalse( $env->IsOverTimeLimit( array( 'limit' => 60 ) ) );
 	}
@@ -139,6 +147,9 @@ class EnvironmentModelTest extends WP_UnitTestCase {
 	public function test_IsOverTimeLimit_returns_false_when_elapsed_is_below_threshold() {
 		$env = $this->freshEnv();
 		// Elapsed = 1 s; threshold at 90% of a 60 s limit is 54 s.
+		// A 1 s executionLimit (threshold 1 s) would trip, so this only passes
+		// when the 60 s 'limit' argument is the one applied.
+		$env->executionLimit = 1;
 		$env->executionStart = time() - 1;
 		$this->assertFalse( $env->IsOverTimeLimit( array( 'limit' => 60 ) ) );
 	}
@@ -146,8 +157,25 @@ class EnvironmentModelTest extends WP_UnitTestCase {
 	public function test_IsOverTimeLimit_returns_true_when_elapsed_crosses_threshold() {
 		$env = $this->freshEnv();
 		// Elapsed = 100 s; threshold at 90% of a 10 s limit is 9 s.
+		// executionLimit 0 means "no limit" and would return false.
+		$env->executionLimit = 0;
 		$env->executionStart = time() - 100;
 		$this->assertTrue( $env->IsOverTimeLimit( array( 'limit' => 10 ) ) );
+	}
+
+	public function test_IsOverTimeLimit_without_args_uses_executionLimit_and_trips() {
+		$env = $this->freshEnv();
+		// Elapsed = 100 s; threshold at 90% of a 10 s executionLimit is 9 s.
+		$env->executionLimit = 10;
+		$env->executionStart = time() - 100;
+		$this->assertTrue( $env->IsOverTimeLimit() );
+	}
+
+	public function test_IsOverTimeLimit_without_args_returns_false_when_executionLimit_is_zero() {
+		$env = $this->freshEnv();
+		$env->executionLimit = 0;
+		$env->executionStart = time() - 100;
+		$this->assertFalse( $env->IsOverTimeLimit() );
 	}
 
 	/*

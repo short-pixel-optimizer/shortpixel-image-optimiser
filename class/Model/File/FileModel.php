@@ -41,6 +41,7 @@ class FileModel extends \ShortPixel\Model
   protected $is_readable = null;
   protected $is_file = null;
   protected $is_virtual = false;
+  protected $is_streamwrapper = null; // Path on a local stream wrapper (vip://), see is_streamwrapper().
   protected $is_restricted = null;
   protected $virtual_status = null;
 
@@ -141,6 +142,7 @@ class FileModel extends \ShortPixel\Model
       $this->is_file = null;
       $this->exists = null;
       $this->is_virtual = null;
+      $this->is_streamwrapper = null;
       $this->is_restricted = null;
 			$this->filesize = null;
 	    $this->permissions = null;
@@ -274,6 +276,28 @@ class FileModel extends \ShortPixel\Model
      if ( is_null($this->is_virtual))
       $this->is_virtual = false; // return bool
      return $this->is_virtual;
+  }
+
+  /**
+   * Reports whether this file lives on a local stream wrapper, such as the
+   * uploads folder on WordPress VIP (`vip://wp-content/uploads`).
+   *
+   * Such a file is not virtual: it is handled as a file system path and the
+   * file functions run on it through the wrapper. A path on a remote wrapper
+   * (s3://, gs://, WP Offload Media's s3<region>://) is virtual instead and
+   * returns false here. See FileSystemController::isStreamWrapperPath().
+   *
+   * Informational (debug output); the file handling does not depend on it.
+   *
+   * @return bool
+   */
+  public function is_streamwrapper()
+  {
+     if (is_null($this->is_streamwrapper))
+     {
+       $this->is_streamwrapper = (false === $this->is_virtual() && \wpSPIO()->filesystem()->isStreamWrapperPath($this->getFullPath()));
+     }
+     return $this->is_streamwrapper;
   }
 
   /* Function checks if path is actually a file. This can be used to check possible confusion if a directory path is given to filemodel */
@@ -734,6 +758,14 @@ class FileModel extends \ShortPixel\Model
       return false;
 
 		$path = UtilHelper::spNormalizePath($path);
+
+		// A path on a local stream wrapper (vip://) is absolute: the relative-path
+		// and open_basedir repairs below would rewrite it to a path off the wrapper.
+		if ($fs->isStreamWrapperPath($path))
+		{
+			 return apply_filters('shortpixel/filesystem/processFilePath', $path, $original_path);
+		}
+
 		$abspath = $fs->getWPAbsPath();
 
 
@@ -834,6 +866,15 @@ class FileModel extends \ShortPixel\Model
     {
        return $this->is_restricted;
     }
+
+    $restricted = false;
+
+      // open_basedir applies to plain files only; PHP does not check a path on a stream wrapper against it.
+      if (\wpSPIO()->filesystem()->isStreamWrapperPath($path))
+      {
+         $this->is_restricted = false;
+         return false;
+      }
 
       if (! is_null(self::$basedirs) && false === self::$basedirs)
       {
@@ -1152,6 +1193,7 @@ class FileModel extends \ShortPixel\Model
           'is_writable' => $this->is_writable(),
           'is_readable' => $this->is_readable(),
 					'is_virtual' => $this->is_virtual(),
+          'is_streamwrapper' => $this->is_streamwrapper(),
        ];
     }
 

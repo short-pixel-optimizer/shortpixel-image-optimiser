@@ -61,25 +61,25 @@ class ListviewNotice extends \ShortPixel\Model\AdminNoticeModel
 
 		}
 
-			$viewMode = get_user_option('media_library_mode', get_current_user_id() );
+		$viewMode = get_user_option('media_library_mode', get_current_user_id() );
 
-			if ($viewMode === "" || strlen((string) $viewMode) == 0)
-			{
-					// If nothing is set, set it for them.
-						update_user_option( get_current_user_id(), 'media_library_mode', 'list' );
-					return false;
-			}
-			elseif ($viewMode !== "list")
-			{
-					return true;
-			}
-			else
-			{
-				if (is_object($this->getNoticeObj()))
-					$this->reset();
-			}
+		if ($viewMode === "" || strlen((string) $viewMode) == 0)
+		{
+				// If nothing is set, set it for them.
+					update_user_option( get_current_user_id(), 'media_library_mode', 'list' );
+				return false;
+		}
+		elseif ($viewMode !== "list")
+		{
+				return true;
+		}
+		else
+		{
+			if (is_object($this->getNoticeObj()))
+				$this->reset();
+		}
 
-			return false;
+		return false;
 	}
 
 	/**

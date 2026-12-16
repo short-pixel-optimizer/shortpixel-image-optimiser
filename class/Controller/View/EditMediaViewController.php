@@ -389,6 +389,11 @@ class EditMediaViewController extends \ShortPixel\ViewController
 						$debugInfo['virtual'] = array(__('Is Virtual: ', 'shortpixel-image-optimiser') . $vtext, $imageObj->getFullPath() );
 					}
 
+					if ($imageObj->is_streamwrapper())
+					{
+						$debugInfo['streamwrapper'] = array(__('Is Stream Wrapper', 'shortpixel-image-optimiser'), $imageObj->getFullPath(), 'SPIO · FileModel::is_streamwrapper() · the file is on a local stream wrapper (e.g. vip://) and is handled as a file system path');
+					}
+
           $debugInfo['size-mime'] = array(__('Size and Mime (ImageObj)', 'shortpixel-image-optimiser'), $imageObj->get('width') . 'x' . $imageObj->get('height'). ' (' . $imageObj->get('mime') . ')');
           $debugInfo['status'] = array(__('Status (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj->getMeta('status') . ' '   );
 
