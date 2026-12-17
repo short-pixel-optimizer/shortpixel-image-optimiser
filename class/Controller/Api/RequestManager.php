@@ -154,7 +154,11 @@ abstract class RequestManager
   protected function doRequest(QueueItem $qItem, $requestParameters )
 	{
 		$response = wp_remote_post($this->apiEndPoint, $requestParameters );
-    Log::addDebug('ShortPixel API Request sent to ' . $this->apiEndPoint , $requestParameters['body']);
+
+    // Body is a JSON string here, or false when encoding failed. Keep the API key out of the log.
+    $logBody = json_decode((string) $requestParameters['body'], true);
+    unset($logBody['key']);
+    Log::addDebug('ShortPixel API Request sent to ' . $this->apiEndPoint , $logBody);
 
 		//only if $Blocking is true analyze the response
     if ( $requestParameters['blocking'] )

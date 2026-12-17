@@ -100,10 +100,25 @@ class InstallHelper
 
 		// save remove.
 		$fs = new FileSystemController();
+
+
+		// Legacy check for old shortpixel log 
 		$log = $fs->getFile(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log");
 
 		if ($log->exists())
 			$log->delete();
+
+		// Legacy Delete for WPCli
+		$logcli = $fs->getFile(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log_wpcli");
+
+		if ($logcli->exists())
+			$logcli->delete();
+
+		// Removing current LogFiles 
+		Log::DeleteLog(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current"); 
+		Log::DeleteLog(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-wpcli"); 
+
+
 
 		// Known Transients in system, deleting this way for caches etc : 
 		$transients = [

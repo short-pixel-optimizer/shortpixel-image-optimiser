@@ -136,7 +136,7 @@ class ViewController extends Controller
          $_POST = []; 
          return false;
       }
-      Log::addInfo('Check Post fails nonce check, action : ' . $this->form_action, array($_POST) );
+      Log::addInfo('Check Post fails nonce check, action : ' . $this->form_action );
 			wp_die('Nonce Failed');
     }
     elseif (isset($_POST) && count($_POST) > 0)

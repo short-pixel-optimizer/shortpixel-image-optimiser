@@ -225,7 +225,7 @@ class ShortPixelPlugin {
 			$log = \ShortPixel\ShortPixelLogger\ShortPixelLogger::getInstance();
 			if (\ShortPixel\ShortPixelLogger\ShortPixelLogger::debugIsActive() )
 			{
-				$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log");
+				$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current");
 			}
 		}
 

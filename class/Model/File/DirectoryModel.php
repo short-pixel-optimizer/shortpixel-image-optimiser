@@ -335,7 +335,6 @@ class DirectoryModel extends \ShortPixel\Model
 
         Log::addInfo('Directory does not exists. Try to create recursive ' . $this->path . ' with '  . $permission);
 
-
         try {
           $result = @mkdir($this->path, $permission , true);
         }

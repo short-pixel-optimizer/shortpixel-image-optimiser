@@ -62,7 +62,7 @@ class WpCliController
 	{
 		$log = \ShortPixel\ShortPixelLogger\ShortPixelLogger::getInstance();
 		if (\ShortPixel\ShortPixelLogger\ShortPixelLogger::debugIsActive())
-			$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log_wpcli");
+			$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-wpcli");
 
 		$this->initCommands();
 	}
