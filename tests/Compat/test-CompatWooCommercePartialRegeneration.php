@@ -85,13 +85,18 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		$signal->setValue( null, false );
 	}
 
-	/** Start of a new request: no cached image, the unlisted scan runs again. */
+	/** Start of a new request: no cached image, no upload remembered, the unlisted scan runs again. */
 	private function newRequest(): void {
 		\wpSPIO()->filesystem()->flushImageCache();
 
 		$checked = new ReflectionProperty( MediaLibraryModel::class, 'unlistedChecked' );
 		$checked->setAccessible( true );
 		$checked->setValue( null, array() );
+
+		// An upload is "recent" only in the request that uploaded it.
+		$recent = new ReflectionProperty( AdminController::class, 'recentUploads' );
+		$recent->setAccessible( true );
+		$recent->setValue( null, array() );
 	}
 
 	private function freshImageModel( int $attachment_id ) {
@@ -366,6 +371,98 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		$this->assertSame( '2', (string) $rows['medium']->status, 'Sentinel: the medium size is recorded as optimized again.' );
 		$this->assertNotSame( $mediumHash, md5_file( $mediumFile ), 'Pinned: fixed? The already optimized medium file was not written a second time — flip this pin.' );
 		$this->assertGreaterThan( $requestsBefore, $this->reducerRequestCount(), 'Sentinel: the run sent requests to the API.' );
+	}
+
+	/**
+	 * Pins a defect: with `optimizeUnlisted` on, both ways WooCommerce
+	 * regenerates images send the optimized sizes it did not touch to the API
+	 * again.
+	 *
+	 * No conversion is involved. The upload hook loads the image while the
+	 * size list is incomplete, takes the files of the other sizes for unlisted
+	 * thumbnails and queues them. The plugin-independent description and the
+	 * suggested fix are in tests/Integration/test-PartialRegeneration.php.
+	 *
+	 *   - 'page view': WC_Regenerate_Images::resize_and_return_image()
+	 *     re-creates the single size because its file is missing.
+	 *   - 'background job': WC_Regenerate_Images_Request handles every product
+	 *     image after the shop's image settings changed, or from WooCommerce >
+	 *     Status > Tools. No file is missing here, so it creates nothing.
+	 *     SPIO's own callback on WooCommerce's size filter is taken off,
+	 *     because it returns nothing (see the last test of this file).
+	 *
+	 * @todo When fixed, the pinned assertion fails; flip it: the list of sent
+	 * files is empty.
+	 *
+	 * @dataProvider wooCommerceRegenerations
+	 */
+	public function test_woocommerce_regeneration_sends_optimized_sizes_again_pinned_for_deferred_fix( string $how ) {
+		$id = $this->uploadTransparentPng();
+		$this->optimizeAttachment( $id );
+		$this->purgeQueueTable();
+		$this->newRequest();
+		$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), 'Precondition: the image and all its sizes are optimized.' );
+
+		$offset = count( $this->api->requests );
+		$this->newRequest();
+		if ( 'page view' === $how ) {
+			$this->wooCommerceRegeneratesTheSingleSize( $id );
+		} else {
+			$this->wooCommerceBackgroundJobHandles( $id );
+		}
+
+		$this->newRequest();
+		$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), 'Sentinel: the image has nothing to optimize.' );
+
+		$this->runQueueInSeparateRequests();
+		$sent = array();
+		foreach ( array_slice( $this->api->requests, $offset ) as $request ) {
+			if ( false !== strpos( $request['url'], 'reducer' ) && ! empty( $request['request']['urllist'] ) ) {
+				foreach ( (array) $request['request']['urllist'] as $url ) {
+					$sent[] = basename( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+				}
+			}
+		}
+
+		$medium = $this->otherListedFiles( $id )['medium'];
+		$this->assertContains( $medium, $sent, 'Pinned: fixed? The optimized medium size was not sent again - flip this pin to an empty list.' );
+	}
+
+	/** @return array[] */
+	public function wooCommerceRegenerations(): array {
+		return array(
+			'page view'      => array( 'page view' ),
+			'background job' => array( 'background job' ),
+		);
+	}
+
+	/** Let WooCommerce's background regeneration handle one attachment. */
+	private function wooCommerceBackgroundJobHandles( int $id ): void {
+		global $wp_filter;
+
+		$filter   = 'woocommerce_regenerate_images_intermediate_image_sizes';
+		$original = isset( $wp_filter[ $filter ] ) ? clone $wp_filter[ $filter ] : null;
+		remove_all_filters( $filter );
+
+		$ran = 0;
+		$spy = function ( $meta, $attachment_id ) use ( $id, &$ran ) {
+			$ran += (int) ( (int) $attachment_id === $id );
+			return $meta;
+		};
+		add_filter( 'wp_generate_attachment_metadata', $spy, 1, 2 );
+
+		require_once WC_ABSPATH . 'includes/class-wc-regenerate-images-request.php';
+		$job  = new WC_Regenerate_Images_Request();
+		$task = new ReflectionMethod( $job, 'task' );
+		$task->setAccessible( true );
+		$task->invoke( $job, array( 'attachment_id' => $id ) );
+
+		remove_filter( 'wp_generate_attachment_metadata', $spy, 1 );
+		if ( null !== $original ) {
+			$wp_filter[ $filter ] = $original;
+		}
+
+		$this->assertSame( 1, $ran, 'Sentinel: the job regenerated the attachment.' );
 	}
 
 	/**
