@@ -11,6 +11,7 @@
  * @package Shortpixel_Image_Optimiser
  */
 
+use ShortPixel\ShortPixelLogger\LoggerUtils;
 use ShortPixel\ShortPixelLogger\ShortPixelLogger;
 
 class MultisiteDebugBoxTest extends SPIO_IntegrationTestCase {
@@ -31,6 +32,7 @@ class MultisiteDebugBoxTest extends SPIO_IntegrationTestCase {
 			restore_current_blog();
 		}
 		unset( $_REQUEST['SHORTPIXEL_DEBUG'] );
+		ShortPixelLogger::deleteLog( SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test' );
 		$logger = $this->instance();
 		if ( $logger ) {
 			remove_action( 'wp_loaded', array( $logger, 'msCheckUserLevel' ) );
@@ -80,8 +82,12 @@ class MultisiteDebugBoxTest extends SPIO_IntegrationTestCase {
 		$this->assertFalse( $this->prop( $logger, 'is_manual_request' ), 'Sentinel: not active before wp_loaded.' );
 
 		// The plugin sets the path on init, while the logger is still inactive.
-		$logger->setLogPath( SHORTPIXEL_BACKUP_FOLDER . '/shortpixel_log' );
+		$logger->setLogPath( SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test' );
 		$logger->msCheckUserLevel();
+
+		// The link needs the key of the log, which is created with the first line.
+		ShortPixelLogger::addError( 'Multisite debug box test' );
+		$this->assertFileExists( SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test.php', 'Sentinel: the log was created.' );
 		return $logger;
 	}
 
@@ -108,10 +114,12 @@ class MultisiteDebugBoxTest extends SPIO_IntegrationTestCase {
 		// SENTINEL: the log lives above this site's own uploads directory.
 		$uploads = wp_get_upload_dir();
 		$this->assertStringContainsString( '/sites/' . $blog_id, $uploads['basedir'], 'Sentinel: a subsite uploads directory.' );
-		$this->assertStringStartsNotWith( trailingslashit( $uploads['basedir'] ), SHORTPIXEL_BACKUP_FOLDER . '/shortpixel_log', 'Sentinel: the log is outside it.' );
+		$this->assertStringStartsNotWith( trailingslashit( $uploads['basedir'] ), SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test.php', 'Sentinel: the log is outside it.' );
 
 		$this->assertStringContainsString( "<div class='sp_debug_box'>", $html );
-		$this->assertMatchesRegularExpression( "#href='https?://[^']+/" . preg_quote( SHORTPIXEL_BACKUP, '#' ) . "/shortpixel_log'#", $html );
+		// The link goes to the AJAX action that prints the log, with the key of this log; the file itself is not readable over HTTP.
+		$this->assertMatchesRegularExpression( "#href='https?://[^']+/wp-admin/admin-ajax\.php\?action=ShortPixel-log&[^']*key=[a-f0-9]{32}[&']#", $html );
+		$this->assertStringContainsString( LoggerUtils::readKey( SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test.php' ), $html, 'The link carries the key of the network log.' );
 		revoke_super_admin( $user_id );
 	}
 
@@ -131,7 +139,8 @@ class MultisiteDebugBoxTest extends SPIO_IntegrationTestCase {
 
 		$this->assertStringContainsString( "<div class='sp_debug_box'>", $html, 'Sentinel: the box is printed.' );
 		$this->assertStringNotContainsString( 'Logfile', $html );
-		$this->assertStringNotContainsString( 'shortpixel_log', $html );
+		$this->assertStringNotContainsString( 'ShortPixel-log', $html );
+		$this->assertStringNotContainsString( LoggerUtils::readKey( SHORTPIXEL_BACKUP_FOLDER . '/log/shortpixel-test.php' ), $html, 'The key of the network log is not shown.' );
 	}
 
 	public function test_setting_the_log_path_while_inactive_creates_no_file() {

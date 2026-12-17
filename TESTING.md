@@ -202,10 +202,18 @@ images SPIO optimized, and checks that SPIO's backups, WebP/AVIF files and
 meta follow (`class/external/MediaFileRenamer.php`). The plugin only
 registers its automatic renaming for a logged-in administrator, so it stays
 passive in every other compat test. The hook-level counterpart, which needs
-no plugin, is `tests/Integration/test-MediaFileRenamer.php`. One test pins
-an upstream bug of the plugin (its move action misplaces the main file's
-WebP/AVIF); it turns red when a Media File Renamer release fixes it, and is
-then flipped.
+no plugin, is `tests/Integration/test-MediaFileRenamer.php`. The suite needs
+Media File Renamer 6.3.9 or later (older releases misplace the main file's
+WebP/AVIF on a move).
+
+The wordpress.org plugins are downloaded once and then kept in the test
+volume, while CI downloads the latest stable release on every run. When CI is
+red and the local run is green, refresh the local copies first:
+
+```bash
+docker compose -f docker-compose.tests.yml run --rm php bash -c \
+  'for z in /tmp/partner-plugin-zips/*.zip; do s=$(basename "$z" .zip); rm -rf "$z" "${WP_CORE_DIR:?}/wp-content/plugins/${s:?}"; done'
+```
 
 Commercial partner THEMES go in `tests/partner-themes/` (gitignored), the
 same way: `--compat` extracts each zip into the themes dir (re-extracting

@@ -322,7 +322,7 @@ class CompatMediaFileRenamerTest extends SPIO_IntegrationTestCase {
 		$this->assertHasCompanions( $before, $main_key );
 
 		$folder = $this->uniqueBase( 'spio-mfr-move' );
-		// MFR resolves the main file's WebP/AVIF target against PHP's working directory.
+		// Cleans up after an MFR release that writes below PHP's working directory.
 		$this->strayDirs[] = getcwd() . '/' . $folder;
 
 		$this->assertTrue( mfrh_move( $attachment_id, '/' . $folder ), 'Sentinel: MFR moved the attachment.' );
@@ -348,7 +348,7 @@ class CompatMediaFileRenamerTest extends SPIO_IntegrationTestCase {
 			$this->assertFileDoesNotExist( $before[ $key ]['backup'], "The $key backup left the old backup folder." );
 
 			if ( $key === $main_key ) {
-				continue; // The main file's WebP/AVIF: upstream bug, see the pinned test below.
+				continue; // The main file's WebP/AVIF: see the next test.
 			}
 			$this->assertTrue( $file['webp_exists'], "The $key WebP is found in the new folder." );
 			$this->assertTrue( $file['avif_exists'], "The $key AVIF is found in the new folder." );
@@ -356,32 +356,28 @@ class CompatMediaFileRenamerTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins an UPSTREAM defect in Media File Renamer, not in SPIO: after
-	 * MFR's move-to-another-folder, the WebP and AVIF of the MAIN file are
-	 * gone from uploads, while SPIO's meta still names them. MFR's move()
-	 * hands its own WebP/AVIF step the new path relative to the uploads dir,
-	 * so PHP resolves it against the working directory and the two files
-	 * land in `<working dir>/<folder>/`. When SPIO's work starts they are no
-	 * longer next to the image. MFR's rename() passes the absolute path and
-	 * works (see the rename tests above). SPIO deliberately has no
-	 * workaround; the fix belongs in MFR's move().
-	 * When a Media File Renamer release fixes it, this test fails (the suite
-	 * downloads the latest stable release); flip it: the main file's WebP
-	 * and AVIF are found in the new folder and nothing lands in the working
+	 * After MFR's move-to-another-folder the WebP and AVIF of the MAIN file are
+	 * next to the moved image, SPIO finds them, and MFR leaves nothing in PHP's
+	 * working directory. Needs Media File Renamer 6.3.9 or later: older
+	 * releases resolve the target of these two files against the working
 	 * directory.
 	 */
-	public function test_move_misplaces_the_main_webp_and_avif_pinned_for_deferred_fix() {
+	public function test_move_carries_the_main_webp_and_avif() {
+		if ( version_compare( preg_replace( '/[^0-9.].*$/', '', MFRH_VERSION ), '6.3.9', '<' ) ) {
+			$this->fail( 'Media File Renamer ' . MFRH_VERSION . ' is cached in the test install; this test needs 6.3.9 or later. See "Cross-plugin compatibility tests" in TESTING.md for how to refresh it.' );
+		}
 		list( , $folder, $before, $after, $main_key ) = $this->moveWithMfr();
-		$stray_dir                                     = getcwd() . '/' . $folder;
 
-		// SENTINEL: MFR put the two files below the working directory.
-		$this->assertFileExists( $stray_dir . '/' . $before[ $main_key ]['webp_meta'], 'Sentinel: the main WebP landed below the working directory.' );
-		$this->assertFileExists( $stray_dir . '/' . $before[ $main_key ]['avif_meta'], 'Sentinel: the main AVIF landed below the working directory.' );
+		$this->assertTrue( $after[ $main_key ]['webp_exists'], 'The main WebP is found in the new folder.' );
+		$this->assertTrue( $after[ $main_key ]['avif_exists'], 'The main AVIF is found in the new folder.' );
 
-		// THE PIN: SPIO no longer finds them, and its meta still names them.
-		$this->assertFalse( $after[ $main_key ]['webp_exists'], 'Pinned: fixed? The main WebP is found in the new folder — flip this pin.' );
-		$this->assertFalse( $after[ $main_key ]['avif_exists'], 'Pinned: fixed? The main AVIF is found in the new folder — flip this pin.' );
-		$this->assertSame( $before[ $main_key ]['webp_meta'], $after[ $main_key ]['webp_meta'], 'Pinned: the meta still names the missing WebP.' );
-		$this->assertSame( $before[ $main_key ]['avif_meta'], $after[ $main_key ]['avif_meta'], 'Pinned: the meta still names the missing AVIF.' );
+		$new_dir = dirname( $after[ $main_key ]['path'] );
+		$this->assertFileExists( $new_dir . '/' . $after[ $main_key ]['webp_meta'], 'The meta names the moved WebP.' );
+		$this->assertFileExists( $new_dir . '/' . $after[ $main_key ]['avif_meta'], 'The meta names the moved AVIF.' );
+
+		$old_dir = dirname( $before[ $main_key ]['path'] );
+		$this->assertFileDoesNotExist( $old_dir . '/' . $before[ $main_key ]['webp_meta'], 'The WebP left the old folder.' );
+		$this->assertFileDoesNotExist( $old_dir . '/' . $before[ $main_key ]['avif_meta'], 'The AVIF left the old folder.' );
+		$this->assertDirectoryDoesNotExist( getcwd() . '/' . $folder, 'Nothing landed in the working directory.' );
 	}
 }
