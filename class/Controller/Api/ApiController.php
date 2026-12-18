@@ -93,6 +93,7 @@ class ApiController extends RequestManager
 			} else {
 				$qItem->addResult($this->returnFailure(self::STATUS_FAIL, __('Item is not processable and not optimized', 'shortpixel-image-optimiser')));
 			}
+			return;
 		}
 
 		if (!is_array($qItem->data()->urls) || count($qItem->data()->urls) == 0) {

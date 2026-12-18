@@ -106,7 +106,7 @@ class AdminController extends \ShortPixel\Controller
      */
     public function handleImageUploadHook($meta, $id)
     {
-
+Log::addTemp('HandleMediaImageUploadHook');
         // Media only hook
 				if ( in_array($id, self::$preventUploadHook))
 				{
@@ -114,6 +114,7 @@ class AdminController extends \ShortPixel\Controller
 				}
 
 			  $fs = \wpSPIO()->filesystem();
+        
 				$fs->flushImageCache(); // it's possible file just changed by external plugin.
         $mediaItem = $fs->getImage($id, 'media');
 

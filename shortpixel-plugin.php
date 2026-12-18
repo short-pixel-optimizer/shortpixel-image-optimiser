@@ -223,10 +223,7 @@ class ShortPixelPlugin {
 		if (false === defined( 'WP_CLI' ) || false === \WP_CLI)
 		{
 			$log = \ShortPixel\ShortPixelLogger\ShortPixelLogger::getInstance();
-			if (\ShortPixel\ShortPixelLogger\ShortPixelLogger::debugIsActive() )
-			{
-				$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current");
-			}
+			$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current");
 		}
 
 		$access = AccessModel::getInstance();

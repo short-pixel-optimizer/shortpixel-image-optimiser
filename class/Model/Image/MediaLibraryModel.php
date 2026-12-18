@@ -986,6 +986,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$thumbnail->handleOptimizedFileType($resultData); // check for webps /etc
 
 			if ($thumbnail->isOptimized()) {
+				Log::addWarn('HandleOptimize encountered optimize thumbnail?');
 				continue;
 			}
 			// Catch serious issues witht thumbnails, ignore the user ones. if they come back, try to process.
@@ -1186,14 +1187,10 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	protected function loadMeta()
 	{
 		$metadata = $this->getDBMeta();
-		$settings = \wpSPIO()->settings();
-
 		$this->image_meta = new ImageMeta();
-		$fs = \wpSPIO()->fileSystem();
 
 		if (false === $metadata) {
 			// Thumbnails is a an array of ThumbnailModels
-		//	$this->thumbnails = $this->loadThumbnailsFromWP();
 			$result = $this->checkLegacy();
 			if ($result) {
 				$this->saveMeta();
@@ -1204,7 +1201,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				$metadata = new \stdClass;
 			}
 		}
-		//} elseif (is_object($metadata)) {
 
 			if (property_exists($metadata, 'image_meta'))
 			{
@@ -1233,7 +1229,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				{
 					// Load from Class and file, might be an unlisted one. Meta doesn't save file info, so without might prove a problem!
 
-					// If file is not set, it's indication it's not a unlisted image, we can't add it.
+					// If file is not set, it's indication it's not a unlisted image, we can't add it. Shortpixel doesn't store filenames
 					if (! property_exists($thumbMeta, 'file'))
 						continue;
 
@@ -1296,7 +1292,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				$this->saveMeta();
 				$this->resetRecordChanges();
 			}
-		//} // Elseif metadata object.
 
 		$this->loadLooseItems();
 	}
@@ -3754,9 +3749,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	 */
 	protected function addUnlisted($check_only = false)
 	{
-		// Setting must be active.
-		/*if (! \wpSPIO()->settings()->optimizeUnlisted )
-         return; */
 		$searchUnlisted = \wpSPIO()->settings()->optimizeUnlisted;
 
 		// Don't do this in trustedMode, many file operations here. 

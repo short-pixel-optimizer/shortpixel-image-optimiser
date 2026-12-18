@@ -82,9 +82,7 @@ class Woocommerce
 			if (\wpSPIO()->env()->plugin_active('woocommerce'))
 			{
 				 add_filter('woocommerce_regenerate_images_intermediate_image_sizes', array($this, 'signalWC'));
-
 				 add_filter('woocommerce_debug_tools', array($this, 'addWarning'));
-
 				 // If new images are created, drop the optimize data of them . Late as possible, this is a hook often used by plugins to refine.
 				 add_filter('intermediate_image_sizes_advanced', array($this, 'handleCreateImages'), 99, 3);
 
@@ -138,6 +136,8 @@ class Woocommerce
 					 return $new_sizes;
 				}
 				$fs = \wpSPIO()->filesystem();
+
+				Log::addTemp('Woo commerce, handleCreateImmies');
 
 				$mediaImage = $fs->getMediaImage($attach_id);
 				$changes = false;

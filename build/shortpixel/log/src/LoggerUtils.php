@@ -163,7 +163,7 @@ class LoggerUtils
     }
 
     $contents = self::GUARD . bin2hex(random_bytes(16)) . PHP_EOL;
-    if (false === @file_put_contents(self::getKeyPath($logPath), $contents, LOCK_EX)) {
+    if (false === @file_put_contents(self::getKeyPath($logPath), $contents)) {
       error_log('ShortpixelLogger: Log key could not be written : ' . self::getKeyPath($logPath));
       return '';
     }
@@ -172,14 +172,20 @@ class LoggerUtils
   }
 
   /**
-   * Creates the log directory (one level, not recursive) and secures it.
+   * Creates the log directory, with any missing parents, and secures it.
+   *
+   * The new directories get the permissions of the nearest existing parent,
+   * whatever the umask is, so that a web server and a WP-CLI user that share
+   * the uploads directory through its group can both write their log. Only the
+   * log directory itself gets a .htaccess, not the parents.
    *
    * @param string $dirPath Absolute path of the directory.
    * @return bool False when the directory could not be created or secured.
    */
   public static function createLogDir(string $dirPath): bool
   {
-    if (false === @mkdir($dirPath)) {
+    // Silenced: directly under a stream wrapper root wp_mkdir_p() also runs chmod() on a path that does not exist.
+    if (false === @wp_mkdir_p($dirPath)) {
       clearstatcache();
       return is_dir($dirPath); // a parallel request can have created it.
     }
@@ -264,7 +270,8 @@ class LoggerUtils
    *
    * A new or empty file gets the guard. A file with other contents that does
    * not start with it is refused: logged data would be executable there, and
-   * the path may point at a real PHP file.
+   * the path may point at a real PHP file. No locking: two first requests can
+   * both write the guard, which is harmless because the first one ends PHP.
    *
    * @param string $logPath Absolute path of the log file, with extension.
    * @return resource|false Stream in append mode, or false.
@@ -276,7 +283,6 @@ class LoggerUtils
       return false;
     }
 
-    flock($file, LOCK_EX); // two first requests must not both write the guard.
     $stat = fstat($file);
     if (0 === $stat['size']) {
       $guarded = (strlen(self::GUARD) === fwrite($file, self::GUARD));
@@ -285,7 +291,6 @@ class LoggerUtils
       rewind($file);
       $guarded = (self::GUARD === fread($file, strlen(self::GUARD)));
     }
-    flock($file, LOCK_UN);
 
     if (false === $guarded) {
       fclose($file);
