@@ -153,7 +153,8 @@ Log::addTemp('HandleMediaImageUploadHook');
 					$converter = Converter::getConverter($mediaItem, true);
 
           // Convert only done by PNG atm, the rest is done via ImageModelToQueue.
-          if (is_object($converter) && $converter->isConvertable())
+          // Only new uploads are converted here. On regenerate the WordPress size list can be incomplete, the queue converts those later.
+          if (is_object($converter) && $converter->isConvertable() && in_array($id, self::$recentUploads))
 					{
 							$args = array('runReplacer' => false);
 
@@ -213,7 +214,8 @@ Log::addTemp('HandleMediaImageUploadHook');
           $converter = Converter::getConverter($mediaItem, true);
 
           // Convert only done by PNG atm, the rest is done via ImageModelToQueue.
-          if (is_object($converter) && $converter->isConvertable())
+          // Only new uploads are converted here, see handleImageUploadHook.
+          if (is_object($converter) && $converter->isConvertable() && in_array($id, self::$recentUploads))
           {
                 $args = array('runReplacer' => false);
 

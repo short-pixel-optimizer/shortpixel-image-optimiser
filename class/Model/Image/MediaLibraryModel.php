@@ -1250,6 +1250,12 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 						continue;
 					}
 
+					// Record named after its own file: an unlisted one that lost the file marker.
+					if ($name === $fileName)
+					{
+						$isUnlisted = true;
+					}
+
 					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $fileName, $name);
 
 					$newMeta = new ImageThumbnailMeta();

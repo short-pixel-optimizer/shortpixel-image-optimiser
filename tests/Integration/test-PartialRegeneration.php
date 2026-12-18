@@ -661,4 +661,132 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 			remove_filter( 'big_image_size_threshold', $threshold );
 		}
 	}
+
+	/**
+	 * Rows named after the file of a listed size, without the `file` marker,
+	 * are ignored on load and gone after the next save.
+	 */
+	public function test_file_name_rows_without_marker_are_dropped_for_listed_sizes() {
+		global $wpdb;
+
+		$id     = $this->optimizedImage();
+		$before = $this->sizeRows( $id );
+		$sizes  = wp_get_attachment_metadata( $id )['sizes'];
+		$table  = $wpdb->prefix . 'shortpixel_postmeta';
+		foreach ( $sizes as $name => $data ) {
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table WHERE attach_id = %d AND size = %s", $id, $name ), ARRAY_A );
+			unset( $row['id'] );
+			$row['size'] = $data['file'];
+			$wpdb->insert( $table, $row );
+		}
+		$this->assertCount( count( $before ) + count( $sizes ), $this->sizeRows( $id ), 'Precondition: every size has a second row under its file name.' );
+
+		$this->newRequest();
+		$image = $this->freshImageModel( $id );
+		$this->assertEqualsCanonicalizing( array_keys( $sizes ), array_keys( $image->get( 'thumbnails' ) ), 'Only the listed sizes are loaded.' );
+		$this->assertFalse( $image->isProcessable(), 'Nothing is left to optimize.' );
+
+		$image->saveMeta();
+		$this->assertSame( $before, $this->sizeRows( $id ), 'Only the original rows are left.' );
+	}
+
+	// -------------------------------------------------------------------
+	// PNG to JPG conversion
+	// -------------------------------------------------------------------
+
+	/** Upload an 800x320 PNG without transparency, with a JPG that is clearly smaller. */
+	private function uploadOpaquePng(): int {
+		$path = get_temp_dir() . 'partial-regen-' . strtolower( wp_generate_password( 8, false ) ) . '.png';
+
+		mt_srand( 42 );
+		$img = imagecreatetruecolor( 800, 320 );
+		for ( $x = 0; $x < 800; $x++ ) {
+			for ( $y = 0; $y < 320; $y++ ) {
+				imagesetpixel( $img, $x, $y, imagecolorallocate( $img, mt_rand( 0, 40 ) + intdiv( $x, 4 ), mt_rand( 0, 40 ) + intdiv( $y, 2 ), mt_rand( 60, 100 ) ) );
+			}
+		}
+		imagepng( $img, $path );
+		$this->assertFileExists( $path );
+
+		$id = $this->uploadFile( $path );
+		unlink( $path );
+
+		return $id;
+	}
+
+	/** @return string[] Extensions of the main file and all listed sizes, each once. Every file has to exist. */
+	private function fileExtensions( int $id ): array {
+		$main  = get_attached_file( $id );
+		$files = array( $main );
+		foreach ( wp_get_attachment_metadata( $id )['sizes'] as $data ) {
+			$files[] = dirname( $main ) . '/' . $data['file'];
+		}
+		$extensions = array();
+		foreach ( $files as $file ) {
+			$this->assertFileExists( $file );
+			$extensions[] = pathinfo( $file, PATHINFO_EXTENSION );
+		}
+		return array_values( array_unique( $extensions ) );
+	}
+
+	/** @return array[] [ active upload hooks, state of the image ] */
+	public function conversions(): array {
+		$sets = array();
+		foreach ( array( 'optimize', 'ai', 'both' ) as $hooks ) {
+			foreach ( array( 'optimized', 'new size', 'not optimized' ) as $state ) {
+				$sets[ "$hooks hook(s), $state" ] = array( $hooks, $state );
+			}
+		}
+		return $sets;
+	}
+
+	/**
+	 * The upload hooks start no PNG to JPG conversion during a regeneration.
+	 *
+	 * The plugin that regenerates puts its old size list back afterwards, so
+	 * a conversion at that moment ends with a JPG main file and PNG
+	 * thumbnails. The optimize hook queues an image that has something to
+	 * optimize, and the queue converts the whole image. With only the AI hook
+	 * active the image stays a PNG.
+	 *
+	 * @dataProvider conversions
+	 */
+	public function test_regeneration_leaves_the_png_conversion_to_the_queue( string $hooks, string $state ) {
+		$admin = AdminController::getInstance();
+		remove_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleImageUploadHook' ), 5 );
+
+		$id  = $this->uploadOpaquePng();
+		$png = file_get_contents( get_attached_file( $id ) );
+		$this->newRequest();
+		if ( 'not optimized' !== $state ) {
+			$this->optimizeAttachment( $id );
+			file_put_contents( get_attached_file( $id ), $png ); // The mock API returns a JPG, which can not be converted.
+		}
+		$this->purgeQueueTable();
+		$before = $this->sizeRows( $id );
+
+		\wpSPIO()->settings()->png2jpg = 1;
+		if ( 'optimize' !== $hooks ) {
+			$this->addHook( 'wp_generate_attachment_metadata', array( $admin, 'handleAiImageUploadHook' ), 4, 2 );
+		}
+		if ( 'ai' !== $hooks ) {
+			$this->addHook( 'wp_generate_attachment_metadata', array( $admin, 'handleImageUploadHook' ), 5, 2 );
+		}
+		$only = array();
+		if ( 'new size' === $state ) {
+			add_image_size( self::NEW_SIZE, 200, 100, true );
+			$only = array( self::NEW_SIZE );
+		}
+
+		$this->newRequest();
+		$this->assertSame( $only, $this->regenerate( $id, $only ), 'Sentinel: the size list during the filter.' );
+		$this->assertSame( array(), array_diff_key( $before, $this->sizeRows( $id ) ), 'No row is lost.' );
+		$this->newRequest();
+		$this->assertFalse( $this->freshImageModel( $id )->getMeta()->convertMeta()->didTry(), 'No conversion is tried during the regeneration.' );
+		$this->assertSame( array( 'png' ), $this->fileExtensions( $id ), 'All files are still PNG.' );
+
+		$this->runQueueInSeparateRequests();
+		$expected = ( 'ai' === $hooks || 'optimized' === $state ) ? 'png' : 'jpg';
+		$this->assertSame( array( $expected ), $this->fileExtensions( $id ), 'The main file and all sizes have the same type after the queue ran.' );
+	}
 }

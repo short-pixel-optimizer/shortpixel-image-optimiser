@@ -17,8 +17,8 @@
  *
  *   - The optimization data of the other sizes stays as it was, with the PNG
  *     to JPG conversion on and off.
- *   - A conversion attempt on an image that is not optimized yet saves it
- *     while the size list is incomplete, and leaves no second rows.
+ *   - An image that is not optimized yet is converted by the queue, after the
+ *     size list is complete again, and gets no second rows.
  *   - Optimized sizes are not sent again.
  *   - The filter SPIO uses as a signal for WooCommerce's background
  *     regeneration returns nothing (pinned defect).
@@ -252,15 +252,14 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 	}
 
 	/**
-	 * A PNG to JPG conversion attempt during a one-size regeneration leaves no
+	 * With the PNG to JPG conversion on, a one-size regeneration leaves no
 	 * second row for the files of the listed sizes.
 	 *
 	 * The image is not optimized yet, so SPIO can not tell which sizes are
-	 * missing from the list: addUnlisted() registers their files under their
-	 * file names, and the conversion attempt (refused here: the PNG is
-	 * transparent) saves them. Once WordPress lists the sizes again,
-	 * MediaLibraryModel::loadMeta() drops the file-name rows in favour of the
-	 * listed sizes.
+	 * missing from the list, and an attempt in the upload hook would save the
+	 * image with the files of the other sizes as unlisted thumbnails. The
+	 * attempt (refused here: the PNG is transparent) is left to the queue,
+	 * which runs when WordPress lists all sizes again.
 	 */
 	public function test_one_size_regeneration_with_failed_png_conversion_keeps_no_file_name_rows_of_listed_sizes() {
 		$id = $this->uploadTransparentPng();
@@ -269,11 +268,10 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		$this->newRequest();
 		$listed = $this->wooCommerceRegeneratesTheSingleSize( $id );
 
-		// SENTINELS: the size list was incomplete during the filter, the conversion was tried and refused, WordPress lists all sizes again.
+		// SENTINELS: the size list was incomplete during the filter, WordPress lists all sizes again.
 		$this->assertSame( array( 'woocommerce_single' ), $listed, 'Sentinel: during the filter the database lists only the regenerated size.' );
 		$this->newRequest();
-		$convertMeta = $this->freshImageModel( $id )->getMeta()->convertMeta();
-		$this->assertSame( Converter::ERROR_TRANSPARENT, $convertMeta->getError(), 'Sentinel: the conversion was tried and refused for transparency.' );
+		$this->assertFalse( $this->freshImageModel( $id )->getMeta()->convertMeta()->didTry(), 'The upload hook does not try the conversion during a regeneration.' );
 		$otherFiles = $this->otherListedFiles( $id );
 		$this->assertArrayHasKey( 'medium', $otherFiles, 'Sentinel: WooCommerce put the other sizes back into the metadata.' );
 
@@ -285,7 +283,9 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		// The next optimization run(s).
 		$this->runQueueInSeparateRequests();
 		$this->newRequest();
-		$this->assertTrue( $this->freshImageModel( $id )->isOptimized(), 'Sentinel: the image was optimized.' );
+		$image = $this->freshImageModel( $id );
+		$this->assertSame( Converter::ERROR_TRANSPARENT, $image->getMeta()->convertMeta()->getError(), 'Sentinel: the queue tried the conversion, and it was refused for transparency.' );
+		$this->assertTrue( $image->isOptimized(), 'Sentinel: the image was optimized.' );
 
 		$rows = $this->rowsBySize( $id );
 		foreach ( $otherFiles as $name => $file ) {
