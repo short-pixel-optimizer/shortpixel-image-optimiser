@@ -338,9 +338,10 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
      * result is cached in $processable_status; subsequent calls short-circuit
      * off that cache.
      *
+     * @param bool $strict Only used by the overrides in child classes: when true, report on this image file alone.
      * @return bool True if the image can be processed right now.
      */
-    public function isProcessable()
+    public function isProcessable($strict = false)
     {
         // isprocessable runs zillion times, so take the edge off a little.
         if (! is_null($this->processable_status))
@@ -2097,9 +2098,9 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
       $result['url'] = $url; // select which url to use.
 
 		 // Check if the image is not excluded
-		 $imageOk = ($this->isProcessable() || $this->isOptimized()) ? true : false ;
+		 $imageOk = ($this->isProcessable(true) || $this->isOptimized()) ? true : false ;
 
-		 $result['image'] = $this->isProcessable();
+		 $result['image'] = $this->isProcessable(true);
 		 $result['webp']  = ($imageOk && $this->isProcessableFileType('webp')) ? true : false;
 		 $result['avif']  = ($imageOk && $this->isProcessableFileType('avif')) ? true : false;
 
