@@ -15,10 +15,11 @@
  * SPIO's upload hook (AdminController::handleImageUploadHook()) runs on that
  * filter and loads the image from the database. Covered here:
  *
- *   - Without a conversion attempt nothing is saved in that moment and the
- *     optimization data stays as it was (regular test).
- *   - With a PNG to JPG conversion attempt in the same request the image is
- *     saved with the incomplete size list (pinned defects, see the tests).
+ *   - The optimization data of the other sizes stays as it was, with the PNG
+ *     to JPG conversion on and off.
+ *   - A conversion attempt on an image that is not optimized yet saves it
+ *     while the size list is incomplete, and leaves no second rows.
+ *   - Optimized sizes are not sent again.
  *   - The filter SPIO uses as a signal for WooCommerce's background
  *     regeneration returns nothing (pinned defect).
  *
@@ -250,38 +251,18 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		}
 	}
 
-	// -------------------------------------------------------------------
-	// Pinned defects
-	// -------------------------------------------------------------------
-
 	/**
-	 * Pins a defect: a PNG to JPG conversion attempt during a one-size
-	 * regeneration saves the image with the incomplete size list.
+	 * A PNG to JPG conversion attempt during a one-size regeneration leaves no
+	 * second row for the files of the listed sizes.
 	 *
-	 * In that request the database lists only the regenerated size, so
-	 * MediaLibraryModel::addUnlisted() takes the files of all other sizes for
-	 * unlisted thumbnails and registers them under their file names. The
-	 * conversion attempt (refused here: the PNG is transparent) saves the
-	 * image through conversionPrepare() / conversionFailed(), which writes
-	 * those file-name rows. After the request WordPress lists every size
-	 * again, so the same file now has a file-name row and, from the next run
-	 * on, a row under its size name.
-	 *
-	 * At the end of the next optimization run the file-name rows have lost
-	 * their `file` marker: getOptimizeData() reports them as duplicates of
-	 * the listed sizes and handleOptimized() copies the data of the listed
-	 * size over them. What remains is a row keyed by a file name without
-	 * `file`, next to the row of the size that WordPress lists for the same
-	 * file.
-	 *
-	 * @todo Suggested fix: the upload hook builds the thumbnail list from the
-	 * metadata it receives (or skips the save while the stored size list is
-	 * incomplete), and loadMeta() / addUnlisted() never accept as unlisted a
-	 * file that a listed size already points at. When fixed, the pinned
-	 * assertions fail; flip them: no row of the attachment is keyed by the
-	 * file name of a listed size, at either point.
+	 * The image is not optimized yet, so SPIO can not tell which sizes are
+	 * missing from the list: addUnlisted() registers their files under their
+	 * file names, and the conversion attempt (refused here: the PNG is
+	 * transparent) saves them. Once WordPress lists the sizes again,
+	 * MediaLibraryModel::loadMeta() drops the file-name rows in favour of the
+	 * listed sizes.
 	 */
-	public function test_one_size_regeneration_with_failed_png_conversion_registers_listed_sizes_as_unlisted_pinned_for_deferred_fix() {
+	public function test_one_size_regeneration_with_failed_png_conversion_keeps_no_file_name_rows_of_listed_sizes() {
 		$id = $this->uploadTransparentPng();
 
 		\wpSPIO()->settings()->png2jpg = 1;
@@ -296,11 +277,9 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		$otherFiles = $this->otherListedFiles( $id );
 		$this->assertArrayHasKey( 'medium', $otherFiles, 'Sentinel: WooCommerce put the other sizes back into the metadata.' );
 
-		// THE PIN (1): the files of the listed sizes are registered under their file names.
 		$rows = $this->rowsBySize( $id );
 		foreach ( array_unique( $otherFiles ) as $file ) {
-			$this->assertArrayHasKey( $file, $rows, "Pinned: fixed? '$file' belongs to a listed size and is no longer registered as an unlisted thumbnail — flip this pin." );
-			$this->assertTrue( $rows[ $file ]->has_file, "Sentinel: the file-name row of '$file' starts with its `file` marker." );
+			$this->assertArrayNotHasKey( $file, $rows, "'$file' belongs to a listed size and is not registered as an unlisted thumbnail." );
 		}
 
 		// The next optimization run(s).
@@ -308,32 +287,24 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		$this->newRequest();
 		$this->assertTrue( $this->freshImageModel( $id )->isOptimized(), 'Sentinel: the image was optimized.' );
 
-		// THE PIN (2): a file-name row without `file` next to the row of the listed size.
 		$rows = $this->rowsBySize( $id );
 		foreach ( $otherFiles as $name => $file ) {
-			$this->assertArrayHasKey( $name, $rows, "Sentinel: the listed size '$name' has its own row." );
-			$this->assertArrayHasKey( $file, $rows, "Pinned: fixed? No second row is keyed by '$file' any more — flip this pin." );
-			$this->assertFalse( $rows[ $file ]->has_file, "Pinned: fixed? The file-name row of '$file' kept its `file` marker (or is gone) — flip this pin." );
+			$this->assertArrayHasKey( $name, $rows, "The listed size '$name' has its own row." );
+			$this->assertSame( '2', (string) $rows[ $name ]->status, "The listed size '$name' is optimized." );
+			$this->assertArrayNotHasKey( $file, $rows, "No second row is keyed by '$file'." );
 		}
 	}
 
 	/**
-	 * Pins a defect: the same request drops the optimized state of the sizes
-	 * that WooCommerce did not regenerate, so they are compressed a second
-	 * time.
+	 * With the PNG to JPG conversion on, a one-size regeneration keeps the
+	 * optimized state of the sizes that WooCommerce did not regenerate.
 	 *
-	 * The save described in the test above ends with cleanupDatabase(), which
-	 * deletes every row that the incomplete thumbnail list does not hold:
-	 * the rows of all sizes except the regenerated one. Their files did not
-	 * change, but SPIO no longer knows that they are optimized. The next run
-	 * sends them to the API again — a second lossy pass on files that were
-	 * already optimized, and credits spent twice.
-	 *
-	 * @todo Same fix as above. When fixed, the pinned assertions fail; flip
-	 * them: the row of an untouched size is the same row, still optimized,
-	 * and the queue run sends no request for it.
+	 * The image has nothing left to optimize, so the upload hook starts no
+	 * conversion. An attempt would save the image while the size list is
+	 * incomplete. A row that is lost here means a second lossy pass on the
+	 * file, billed twice.
 	 */
-	public function test_one_size_regeneration_with_failed_png_conversion_forgets_optimized_sizes_and_compresses_them_again_pinned_for_deferred_fix() {
+	public function test_one_size_regeneration_with_png_conversion_on_keeps_optimized_sizes() {
 		$id = $this->uploadTransparentPng();
 		$this->optimizeAttachment( $id );
 
@@ -349,39 +320,30 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 		// Read before anything loads the image again: a load re-creates the missing rows as "not optimized".
 		$after = $this->rowsBySize( $id );
 
-		// SENTINELS: incomplete size list, a conversion attempt, and the file of the medium size was not touched.
+		// SENTINELS: incomplete size list, and the file of the medium size was not touched.
 		$this->assertSame( array( 'woocommerce_single' ), $listed, 'Sentinel: during the filter the database lists only the regenerated size.' );
 		$this->assertSame( $mediumHash, md5_file( $mediumFile ), 'Sentinel: the file of the medium size did not change.' );
 		$this->assertArrayHasKey( '', $after, 'Sentinel: the row of the main image is still there.' );
 		$this->assertSame( $before['']->id, $after['']->id, 'Sentinel: the main image kept its row.' );
 
-		// THE PIN (1): the row that recorded the medium size as optimized is gone.
-		$this->assertArrayNotHasKey( 'medium', $after, 'Pinned: fixed? The row of the untouched medium size survived the regeneration — flip this pin.' );
+		$this->assertArrayHasKey( 'medium', $after, 'The row of the untouched medium size survives the regeneration.' );
+		$this->assertSame( $before['medium']->id, $after['medium']->id, 'The medium size keeps its row.' );
+		$this->assertSame( '2', (string) $after['medium']->status, 'The medium size is still optimized.' );
 
 		$this->newRequest();
-		$this->assertNotFalse( $this->freshImageModel( $id )->getMeta()->convertMeta()->didTry(), 'Sentinel: the conversion was tried.' );
+		$this->assertFalse( $this->freshImageModel( $id )->getMeta()->convertMeta()->didTry(), 'No conversion is started for an image with nothing to optimize.' );
 
-		// THE PIN (2): the next run sends files to the API although only one size was regenerated.
 		$requestsBefore = $this->reducerRequestCount();
 		$this->runQueueInSeparateRequests();
 
-		$rows = $this->rowsBySize( $id );
-		$this->assertArrayHasKey( 'medium', $rows, 'Sentinel: the medium size has a row again after the run.' );
-		$this->assertNotSame( $before['medium']->id, $rows['medium']->id, 'Pinned: fixed? The medium size kept its original row — flip this pin.' );
-		$this->assertSame( '2', (string) $rows['medium']->status, 'Sentinel: the medium size is recorded as optimized again.' );
-		$this->assertNotSame( $mediumHash, md5_file( $mediumFile ), 'Pinned: fixed? The already optimized medium file was not written a second time — flip this pin.' );
-		$this->assertGreaterThan( $requestsBefore, $this->reducerRequestCount(), 'Sentinel: the run sent requests to the API.' );
+		$this->assertSame( $mediumHash, md5_file( $mediumFile ), 'The optimized medium file is not written a second time.' );
+		$this->assertSame( $requestsBefore, $this->reducerRequestCount(), 'The run sends no request to the API.' );
 	}
 
 	/**
-	 * Pins a defect: with `optimizeUnlisted` on, both ways WooCommerce
-	 * regenerates images send the optimized sizes it did not touch to the API
-	 * again.
-	 *
-	 * No conversion is involved. The upload hook loads the image while the
-	 * size list is incomplete, takes the files of the other sizes for unlisted
-	 * thumbnails and queues them. The plugin-independent description and the
-	 * suggested fix are in tests/Integration/test-PartialRegeneration.php.
+	 * With `optimizeUnlisted` on, both ways WooCommerce regenerates images send
+	 * nothing for an optimized image. The plugin-independent tests are in
+	 * tests/Integration/test-PartialRegeneration.php.
 	 *
 	 *   - 'page view': WC_Regenerate_Images::resize_and_return_image()
 	 *     re-creates the single size because its file is missing.
@@ -391,12 +353,9 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 	 *     SPIO's own callback on WooCommerce's size filter is taken off,
 	 *     because it returns nothing (see the last test of this file).
 	 *
-	 * @todo When fixed, the pinned assertion fails; flip it: the list of sent
-	 * files is empty.
-	 *
 	 * @dataProvider wooCommerceRegenerations
 	 */
-	public function test_woocommerce_regeneration_sends_optimized_sizes_again_pinned_for_deferred_fix( string $how ) {
+	public function test_woocommerce_regeneration_does_not_send_optimized_sizes( string $how ) {
 		$id = $this->uploadTransparentPng();
 		$this->optimizeAttachment( $id );
 		$this->purgeQueueTable();
@@ -424,8 +383,7 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 			}
 		}
 
-		$medium = $this->otherListedFiles( $id )['medium'];
-		$this->assertContains( $medium, $sent, 'Pinned: fixed? The optimized medium size was not sent again - flip this pin to an empty list.' );
+		$this->assertSame( array(), $sent, 'No file is sent to the API.' );
 	}
 
 	/** @return array[] */
@@ -464,6 +422,10 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 
 		$this->assertSame( 1, $ran, 'Sentinel: the job regenerated the attachment.' );
 	}
+
+	// -------------------------------------------------------------------
+	// Pinned defects
+	// -------------------------------------------------------------------
 
 	/**
 	 * Pins a defect: SPIO's callback on WooCommerce's

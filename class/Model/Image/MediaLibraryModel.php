@@ -1173,7 +1173,11 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	 *   - DB rows present: hydrate image_meta, then for each WP-declared
 	 *     thumbnail merge in the stored meta (removing it from the DB
 	 *     payload as it's consumed). Any leftover DB thumbnails with a
-	 *     `file` property are unlisted thumbnails — rebuild them from disk.
+	 *     `file` property are unlisted thumbnails — rebuild them from disk,
+	 *     unless a listed size points at the same file: that size takes over
+	 *     the optimized data. Leftover optimized sizes without `file` are
+	 *     kept while their file exists, because the WordPress size list is
+	 *     incomplete while thumbnails are being regenerated.
 	 *     Retinas and the unscaled original are loaded the same way.
 	 *   - If any object mutated its meta during load (verifyImage repairs,
 	 *     etc.), save the changes back to persist the fix — but only when
@@ -1229,11 +1233,24 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				{
 					// Load from Class and file, might be an unlisted one. Meta doesn't save file info, so without might prove a problem!
 
-					// If file is not set, it's indication it's not a unlisted image, we can't add it. Shortpixel doesn't store filenames
-					if (! property_exists($thumbMeta, 'file'))
-						continue;
+					$isUnlisted = property_exists($thumbMeta, 'file');
 
-					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $thumbMeta->file, $name);
+					if (true === $isUnlisted)
+					{
+						$fileName = $thumbMeta->file;
+					}
+					// Optimized size that WordPress doesn't list (now). While thumbnails are partially regenerated the WordPress list is incomplete; keep the size, otherwise its file is taken for unlisted and its record is removed. 
+					elseif (self::FILE_STATUS_SUCCESS === (int) $thumbMeta->status && isset($thumbMeta->originalWidth, $thumbMeta->originalHeight))
+					{
+						$baseObj = $this->isScaled() ? $this->getOriginalFile() : $this; // thumbnails are named after the unscaled file.
+						$fileName = $baseObj->getFileBase() . '-' . $thumbMeta->originalWidth . 'x' . $thumbMeta->originalHeight . '.' . $this->getExtension();
+					}
+					else
+					{
+						continue;
+					}
+
+					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $fileName, $name);
 
 					$newMeta = new ImageThumbnailMeta();
 					$newMeta->fromClass($thumbMeta);
@@ -1241,10 +1258,37 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 					$thumbObj->setName($name);
 					$thumbObj->verifyImage();
 
-					if ($thumbObj->exists()) // if we exist.
+					if (false === $thumbObj->exists())
 					{
-						$thumbnails[$name] = $thumbObj;
+						continue;
 					}
+
+					// An unlisted file that is (again) listed under a size name is dropped, the listed size goes on with it. 
+					if (true === $isUnlisted)
+					{
+						$isListed = false;
+						foreach ($thumbnails as $listedObj)
+						{
+							if ($listedObj->getFileName() !== $fileName || ! is_null($listedObj->getMeta('file')))
+								continue;
+
+							$isListed = true;
+
+							// Take over the optimized data, unless the file was replaced since.
+							if (false === $listedObj->isOptimized() && $thumbObj->isOptimized() && $thumbObj->getFileSize() === $thumbObj->getMeta('compressedSize'))
+							{
+								$databaseID = $listedObj->getMeta('databaseID');
+								$listedObj->setMetaObj($thumbObj->getMetaObj());
+								$listedObj->setMeta('databaseID', $databaseID); // one record per size.
+								$listedObj->setMeta('file', null); // not unlisted anymore.
+							}
+						}
+
+						if (true === $isListed)
+							continue;
+					}
+
+					$thumbnails[$name] = $thumbObj;
 				}
 			}
 

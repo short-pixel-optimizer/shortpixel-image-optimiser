@@ -200,7 +200,7 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 
 		add_filter( 'intermediate_image_sizes_advanced', $limit, 999 );
 		add_filter( 'wp_generate_attachment_metadata', $spy, 1, 2 );
-		$new = wp_generate_attachment_metadata( $id, get_attached_file( $id ) );
+		$new = wp_generate_attachment_metadata( $id, wp_get_original_image_path( $id ) );
 		remove_filter( 'wp_generate_attachment_metadata', $spy, 1 );
 		remove_filter( 'intermediate_image_sizes_advanced', $limit, 999 );
 
@@ -265,35 +265,16 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 	// -------------------------------------------------------------------
 
 	/**
-	 * Pins a defect: thumbnails that are already optimized are sent to the API
-	 * again, and billed again, when another plugin regenerates with an
-	 * incomplete size list.
+	 * Thumbnails that are already optimized are neither queued nor sent when
+	 * another plugin regenerates with an incomplete size list.
 	 *
-	 * With `optimizeUnlisted` on, MediaLibraryModel::addUnlisted() compares the
-	 * files on disk with the incomplete list, takes the files of all sizes that
-	 * are not listed at that moment for new, unlisted thumbnails, and
-	 * handleImageUploadHook() queues them under their file names. When the
-	 * queue runs, the list is complete again and every result belongs to an
-	 * optimized thumbnail, so handleOptimized() drops it. Nothing is stored,
-	 * and the next regeneration starts over.
-	 *
-	 * The regeneration runs without a logged-in user: some plugins do it while
-	 * a page is shown to a visitor, so page views alone use up credits.
-	 *
-	 * @todo Suggested fix, in two parts:
-	 *   1. While `wp_generate_attachment_metadata` runs for an attachment that
-	 *      was not uploaded in the same request, AdminController's two upload
-	 *      hooks load the image without addUnlisted(), start no conversion,
-	 *      delete no rows (cleanupDatabase()), and flush the image cache when
-	 *      they are done.
-	 *   2. ApiController::processMediaItem() returns after it found the item
-	 *      not processable, instead of sending the request anyway.
-	 * When fixed, the pinned assertions fail; flip them: the queue stays empty
-	 * and no file is sent.
+	 * MediaLibraryModel::loadMeta() keeps the optimized sizes that WordPress
+	 * does not list at that moment, so addUnlisted() does not take their files
+	 * for new, unlisted thumbnails.
 	 *
 	 * @dataProvider regenerations
 	 */
-	public function test_regeneration_with_incomplete_size_list_sends_optimized_thumbnails_again_pinned_for_deferred_fix( array $only, $missing, array $expectedListed ) {
+	public function test_regeneration_with_incomplete_size_list_does_not_send_optimized_thumbnails( array $only, $missing, array $expectedListed ) {
 		add_image_size( self::TOO_LARGE_SIZE, 1600, 1600, true );
 		$id = $this->optimizedImage();
 
@@ -309,7 +290,7 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 
 		wp_set_current_user( 0 );
 
-		// Two rounds: the second one proves that the first one stored nothing.
+		// Two rounds: the first one leaves nothing behind that changes the second.
 		foreach ( array( 'first', 'second' ) as $round ) {
 			if ( null !== $missing ) {
 				unlink( $this->sizePath( $id, $missing ) );
@@ -326,39 +307,29 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 			$this->newRequest();
 			$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), "Sentinel ($round round): the image has nothing to optimize." );
 
-			// THE PIN (1): the image is queued.
-			$this->assertTrue( $queued, "Pinned ($round round): fixed? The regeneration queued nothing - flip this pin." );
-
-			// THE PIN (2): the files nobody touched are sent to the API.
+			$this->assertFalse( $queued, "The regeneration queues nothing ($round round)." );
 			$this->runQueueInSeparateRequests();
-			$this->assertSame( $untouched, $this->filesSentSince( $offset ), "Pinned ($round round): fixed? The optimized files were not sent again - flip this pin to an empty list." );
+			$this->assertSame( array(), $this->filesSentSince( $offset ), "No file is sent ($round round)." );
 			$this->purgeQueueTable();
 		}
 	}
 
 	/**
-	 * Pins a defect: when a regeneration creates only a NEW size, SPIO forgets
-	 * that the other sizes are optimized, and sends and compresses them again.
+	 * When a regeneration creates only a NEW size, only that size is sent.
 	 *
 	 * The new size has no row yet, so loading the image in the upload hook
-	 * saves it. That save ends with cleanupDatabase(), which deletes the rows
-	 * of all sizes that are not listed at that moment. No conversion is
-	 * involved, and it happens with `optimizeUnlisted` off as well. Unlike in
-	 * the test above the results are stored: the files get a second lossy pass.
-	 *
-	 * @todo Part 1 of the fix above: no row is deleted while the size list is
-	 * incomplete. When fixed, the pinned assertions fail; flip them: only the
-	 * new size is sent, and the other files do not change.
+	 * saves it, and that save ends with cleanupDatabase(). The rows of the
+	 * sizes that are not listed at that moment have to survive it, with
+	 * `optimizeUnlisted` on and off.
 	 *
 	 * @testWith [1]
 	 *           [0]
 	 */
-	public function test_regeneration_of_only_a_new_size_compresses_the_other_sizes_again_pinned_for_deferred_fix( int $unlisted ) {
+	public function test_regeneration_of_only_a_new_size_sends_only_the_new_size( int $unlisted ) {
 		\wpSPIO()->settings()->optimizeUnlisted = $unlisted;
 		$id     = $this->optimizedImage();
 		$medium = $this->sizePath( $id, 'medium' );
 		$hash   = md5_file( $medium );
-		$sizes  = wp_get_attachment_metadata( $id )['sizes'];
 		add_image_size( self::NEW_SIZE, 420, 420, true );
 
 		$offset = count( $this->api->requests );
@@ -366,16 +337,8 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( $hash, md5_file( $medium ), 'Sentinel: the regeneration did not touch the medium size.' );
 		$this->runQueueInSeparateRequests();
 
-		$sent = $this->filesSentSince( $offset );
-		$this->assertContains( basename( $this->sizePath( $id, self::NEW_SIZE ) ), $sent, 'Sentinel: the new size is sent.' );
-
-		$all = array( basename( $this->sizePath( $id, self::NEW_SIZE ) ) );
-		foreach ( $sizes as $data ) {
-			$all[] = $data['file'];
-		}
-		sort( $all );
-		$this->assertSame( $all, $sent, 'Pinned: fixed? Only the new size was sent - flip this pin.' );
-		$this->assertNotSame( $hash, md5_file( $medium ), 'Pinned: fixed? The optimized medium file was not compressed again - flip this pin.' );
+		$this->assertSame( array( basename( $this->sizePath( $id, self::NEW_SIZE ) ) ), $this->filesSentSince( $offset ), 'Only the new size is sent.' );
+		$this->assertSame( $hash, md5_file( $medium ), 'The optimized medium file is not compressed again.' );
 	}
 
 	/**
@@ -422,22 +385,15 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins a defect: the automatic AI hook forgets which thumbnails are
-	 * optimized when another plugin regenerates with an incomplete size list.
+	 * The automatic AI hook keeps the rows of all optimized sizes when another
+	 * plugin regenerates with an incomplete size list.
 	 *
 	 * AdminController::handleAiImageUploadHook() loads the image in the same
-	 * window as the optimization hook and can start a PNG to JPG conversion
-	 * too. The attempt (refused here: the PNG is transparent) saves the image
-	 * with the incomplete list, and the rows of all sizes that are not listed
-	 * at that moment are deleted. The files did not change, but the next run
-	 * sends them again: billed twice and compressed twice. Only the AI hook is
-	 * active here, so a fix that covers only the optimization hook does not
-	 * flip this pin.
-	 *
-	 * @todo Part 1 of the fix above, for this hook as well. When fixed, the
-	 * pinned assertion fails; flip it: all rows are the same as before.
+	 * window as the optimization hook and starts a PNG to JPG conversion when
+	 * the image has something to optimize. That attempt would save the image
+	 * while the list is incomplete. Only the AI hook is active here.
 	 */
-	public function test_ai_hook_conversion_attempt_during_regeneration_forgets_optimized_sizes_pinned_for_deferred_fix() {
+	public function test_ai_hook_during_regeneration_keeps_optimized_sizes() {
 		$admin = AdminController::getInstance();
 		remove_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleImageUploadHook' ), 5 );
 		$this->addedHooks[] = array( 'wp_generate_attachment_metadata', array( $admin, 'handleAiImageUploadHook' ), 4 );
@@ -456,25 +412,19 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( array(), $this->regenerate( $id, array() ), 'Sentinel: no size is listed during the filter.' );
 
 		// Read before anything loads the image again: a load re-creates the missing rows as "not optimized".
-		$after = $this->sizeRows( $id );
-		$this->assertContains( '', $after, 'Sentinel: the row of the main image is still there.' );
-		$this->assertNotContains( 'medium', $after, 'Pinned: fixed? The medium size kept its row - flip this pin to assertSame( $before, $after ).' );
+		$this->assertSame( $before, $this->sizeRows( $id ), 'All rows are the same as before.' );
 	}
 
 	/**
-	 * Pins a defect: ApiController::processMediaItem() sends an item although
-	 * it just found out that there is nothing left to optimize.
+	 * ApiController::processMediaItem() does not send an item that has nothing
+	 * left to optimize.
 	 *
-	 * The method records "Item is already optimized" and continues to the
-	 * request. This is the last check before credits are spent, and it does
-	 * not depend on the plugin or the code path that queued the item by
-	 * mistake. The image here is queued while one thumbnail still needs work,
-	 * and is completely optimized when the queue runs.
-	 *
-	 * @todo Suggested fix: return after the failure result is added. When
-	 * fixed, the pinned assertion fails; flip it: no file is sent.
+	 * This is the last check before credits are spent, and it does not depend
+	 * on the plugin or the code path that queued the item by mistake. The
+	 * image here is queued while one thumbnail still needs work, and is
+	 * completely optimized when the queue runs.
 	 */
-	public function test_queued_item_without_work_left_is_sent_anyway_pinned_for_deferred_fix() {
+	public function test_queued_item_without_work_left_is_not_sent() {
 		$id   = $this->optimizedImage();
 		$file = basename( $this->sizePath( $id, 'medium' ) );
 
@@ -494,7 +444,7 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 		$this->newRequest();
 		( new QueueController() )->processQueue( array( 'media' ) );
 
-		$this->assertSame( array( basename( $extra ) ), $this->filesSentSince( $offset ), 'Pinned: fixed? The item was stopped before the request - flip this pin to an empty list.' );
+		$this->assertSame( array(), $this->filesSentSince( $offset ), 'The item is stopped before the request.' );
 	}
 
 	// -------------------------------------------------------------------
@@ -591,5 +541,124 @@ class PartialRegenerationTest extends SPIO_IntegrationTestCase {
 
 		$this->newRequest();
 		$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), 'The unlisted file is recorded as optimized.' );
+	}
+
+	// -------------------------------------------------------------------
+	// Unlisted files that get listed, and unscaled originals
+	// -------------------------------------------------------------------
+
+	/**
+	 * An optimized image with a copy of the medium file that WordPress does
+	 * not list. The copy is registered as an unlisted thumbnail.
+	 *
+	 * @return array [ attachment ID, path of the copy ]
+	 */
+	private function imageWithUnlistedFile( bool $optimized ): array {
+		$id    = $this->optimizedImage();
+		$path  = $this->sizePath( $id, 'medium' );
+		$extra = preg_replace( '/-\d+x\d+\.jpg$/', '-311x311.jpg', $path );
+		copy( $path, $extra );
+
+		$this->newRequest();
+		$image = $this->freshImageModel( $id );
+		if ( true === $optimized ) {
+			( new QueueController() )->addItemToQueue( $image );
+			$this->runQueueInSeparateRequests();
+			$this->purgeQueueTable();
+		} else {
+			$image->saveMeta();
+		}
+		$this->assertContains( basename( $extra ), $this->sizeRows( $id ), 'Precondition: the file has a row under its file name.' );
+
+		return array( $id, $extra );
+	}
+
+	/** WordPress lists the file under a size name, as after the plugin that owns the size is active again. */
+	private function listFile( int $id, string $path ): void {
+		$meta = wp_get_attachment_metadata( $id );
+
+		$meta['sizes'][ self::NEW_SIZE ] = array(
+			'file'      => basename( $path ),
+			'width'     => 311,
+			'height'    => 311,
+			'mime-type' => 'image/jpeg',
+		);
+		wp_update_attachment_metadata( $id, $meta );
+		$this->newRequest();
+	}
+
+	/** An optimized unlisted file that gets listed keeps its optimized data, under the size name only. */
+	public function test_listed_size_takes_over_the_data_of_the_optimized_unlisted_file() {
+		list( $id, $extra ) = $this->imageWithUnlistedFile( true );
+		$this->listFile( $id, $extra );
+
+		$offset = count( $this->api->requests );
+		$image  = $this->freshImageModel( $id );
+		$this->assertFalse( $image->isProcessable(), 'Nothing is left to optimize.' );
+		$this->assertTrue( $image->getThumbnail( self::NEW_SIZE )->isOptimized(), 'The listed size is optimized.' );
+
+		$rows = $this->sizeRows( $id );
+		$this->assertContains( self::NEW_SIZE, $rows, 'The listed size has a row.' );
+		$this->assertNotContains( basename( $extra ), $rows, 'The row under the file name is gone.' );
+
+		( new QueueController() )->addItemToQueue( $image );
+		$this->runQueueInSeparateRequests();
+		$this->assertSame( array(), $this->filesSentSince( $offset ), 'The file is not sent again.' );
+	}
+
+	/** A file that was replaced since its optimization is sent, once, for the listed size. */
+	public function test_listed_size_is_sent_when_the_unlisted_file_was_replaced() {
+		list( $id, $extra ) = $this->imageWithUnlistedFile( true );
+		$img = imagecreatetruecolor( 311, 311 );
+		imagefilledrectangle( $img, 20, 20, 200, 200, imagecolorallocate( $img, 200, 30, 30 ) );
+		imagejpeg( $img, $extra, 100 );
+		$this->listFile( $id, $extra );
+
+		$offset = count( $this->api->requests );
+		$this->assertFalse( $this->freshImageModel( $id )->getThumbnail( self::NEW_SIZE )->isOptimized(), 'The new file is not optimized.' );
+		( new QueueController() )->addItemToQueue( $this->freshImageModel( $id ) );
+		$this->runQueueInSeparateRequests();
+
+		$this->assertSame( array( basename( $extra ) ), $this->filesSentSince( $offset ), 'Only the new file is sent.' );
+		$this->assertNotContains( basename( $extra ), $this->sizeRows( $id ), 'The row under the file name is gone.' );
+	}
+
+	/** An unlisted file that was never optimized is dropped when it gets listed, and is sent once. */
+	public function test_not_optimized_unlisted_file_is_dropped_when_it_is_listed() {
+		list( $id, $extra ) = $this->imageWithUnlistedFile( false );
+		$this->listFile( $id, $extra );
+
+		$image = $this->freshImageModel( $id );
+		$this->assertFalse( $image->getThumbnail( basename( $extra ) ), 'The file is not an unlisted thumbnail anymore.' );
+
+		$offset = count( $this->api->requests );
+		( new QueueController() )->addItemToQueue( $image );
+		$this->runQueueInSeparateRequests();
+
+		$this->assertSame( array( basename( $extra ) ), $this->filesSentSince( $offset ), 'The file is sent.' );
+		$rows = $this->sizeRows( $id );
+		$this->assertContains( self::NEW_SIZE, $rows, 'The listed size has a row.' );
+		$this->assertNotContains( basename( $extra ), $rows, 'The row under the file name is gone.' );
+		$this->newRequest();
+		$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), 'Nothing is left to optimize.' );
+	}
+
+	/** The thumbnails of a -scaled image are named after the unscaled original; a regeneration queues nothing. */
+	public function test_regeneration_of_a_scaled_image_queues_nothing() {
+		$threshold = function () {
+			return 600;
+		};
+		add_filter( 'big_image_size_threshold', $threshold );
+		try {
+			$id = $this->optimizedImage();
+			$this->assertStringContainsString( '-scaled.jpg', get_attached_file( $id ), 'Precondition: the image is scaled.' );
+			$before = $this->sizeRows( $id );
+
+			$this->assertSame( array(), $this->regenerate( $id, array() ), 'Sentinel: no size is listed during the filter.' );
+			$this->assertFalse( $this->queueHasWork(), 'Nothing is queued.' );
+			$this->assertSame( $before, $this->sizeRows( $id ), 'All rows are the same as before.' );
+		} finally {
+			remove_filter( 'big_image_size_threshold', $threshold );
+		}
 	}
 }
