@@ -2991,11 +2991,16 @@ class AjaxController
 			$fs->moveLogFiles(); 
 
 			$dir = \wpSPIO()->filesystem()->getDirectory(SHORTPIXEL_BACKUP_FOLDER);
-			$dir->recursiveDelete(); 
+			// A missing backup folder holds no backups, but recursiveDelete() answers false for it.
+			$removed = (! $dir->exists() || true === $dir->recursiveDelete());
 
 			$fs->moveLogFiles(['to_temp' => false]);
 
-			$json->settings->results = __('The backups have been removed. You can close the window', 'shortpixel-image-optimiser');
+			if (true === $removed) {
+				$json->settings->results = __('The backups have been removed. You can close the window', 'shortpixel-image-optimiser');
+			} else {
+				$json->settings->results = __('Some backups could not be deleted. Please check the folder permissions and the log.', 'shortpixel-image-optimiser');
+			}
 		} else {
 			$json->settings->results = __('Error: Invalid Nonce in empty backups', 'shortpixel-image-optimiser');
 		}

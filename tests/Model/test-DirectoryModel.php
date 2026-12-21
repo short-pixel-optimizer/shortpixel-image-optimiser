@@ -248,6 +248,54 @@ class DirectoryModelTest extends WP_UnitTestCase {
 		$this->assertFalse( $sub->isSubFolderOf( $another ) );
 	}
 
+	/**
+	 * A parent reached through a symlink (an uploads folder linked to a
+	 * shared folder) still contains the folders below its target, which
+	 * getSubDirectories() answers as resolved paths.
+	 */
+	public function test_isSubFolderOf_true_below_a_symlinked_parent() {
+		$child = $this->makeDir( 'real/child' );
+		$link  = $this->sandbox . '/link';
+		$this->assertTrue( symlink( $this->sandbox . '/real', $link ), 'Sentinel: the link is created.' );
+
+		try {
+			$this->assertTrue( ( new DirectoryModel( $child ) )->isSubFolderOf( new DirectoryModel( $link ) ) );
+		} finally {
+			unlink( $link );
+		}
+	}
+
+	public function test_isSubFolderOf_true_for_a_missing_folder_below_a_symlinked_parent() {
+		$this->makeDir( 'real' );
+		$link = $this->sandbox . '/link';
+		$this->assertTrue( symlink( $this->sandbox . '/real', $link ), 'Sentinel: the link is created.' );
+
+		try {
+			$missing = new DirectoryModel( $this->sandbox . '/real/missing/deeper' );
+			$this->assertFalse( $missing->exists(), 'Sentinel: the folder does not exist.' );
+			$this->assertTrue( $missing->isSubFolderOf( new DirectoryModel( $link ) ) );
+		} finally {
+			unlink( $link );
+		}
+	}
+
+	/**
+	 * A folder linked inside the parent counts as below it by its path,
+	 * wherever the link points.
+	 */
+	public function test_isSubFolderOf_true_for_a_folder_linked_inside_the_parent() {
+		$parent   = $this->makeDir( 'parent' );
+		$target   = $this->makeDir( 'elsewhere' );
+		$link     = $parent . '/linked';
+		$this->assertTrue( symlink( $target, $link ), 'Sentinel: the link is created.' );
+
+		try {
+			$this->assertTrue( ( new DirectoryModel( $link ) )->isSubFolderOf( new DirectoryModel( $parent ) ) );
+		} finally {
+			unlink( $link );
+		}
+	}
+
 	/*
 	 * getFiles / getSubDirectories / getFolderSize
 	 */
