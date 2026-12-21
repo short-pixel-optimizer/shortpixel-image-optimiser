@@ -77,7 +77,7 @@ class OtherMediaViewController extends \ShortPixel\ViewController
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
         $this->orderby = ( ! empty( $_GET['orderby'] ) ) ? $this->filterAllowedOrderBy(sanitize_text_field(wp_unslash($_GET['orderby']))) : 'id';
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
-        $this->order = ( ! empty($_GET['order'] ) ) ? sanitize_text_field( wp_unslash($_GET['order'])) : 'desc'; // If no order, default to asc
+        $this->order = ( ! empty($_GET['order']) && 'asc' == $_GET['order'] ) ? 'asc' : 'desc'; // If no order, default to asc
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
         $this->search =  (isset($_GET["s"]) && is_string($_GET['s']) && strlen($_GET["s"]) > 0)  ? sanitize_text_field( wp_unslash($_GET['s'])) : false;
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
@@ -535,7 +535,7 @@ class OtherMediaViewController extends \ShortPixel\ViewController
            $output = '<form method="GET" action="'. esc_attr($url) . '">';
 					 foreach($page_args as $arg => $val)
 					 {
-						  $output .= sprintf('<input type="hidden" name="%s" value="%s">', $arg, $val);
+						  $output .= sprintf('<input type="hidden" name="%s" value="%s">', esc_attr($arg), esc_attr($val) );
 					 }
            $output .= '<span class="displaying-num">'. sprintf(esc_html__('%d Images', 'shortpixel-image-optimiser'), $this->total_items) . '</span>';
 
