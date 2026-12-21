@@ -98,9 +98,10 @@ class Woocommerce
 		 * @return void
 		 */
 		// This hook is ran just before create new images / regenerating them. Only then signal to check for optimized thumbs et al.
-		public function signalWC()
+		public function signalWC($unfiltered_sizes)
 		{
 				self::$SIGNAL = true;
+				return $unfiltered_sizes; 
 		}
 
 		/**
