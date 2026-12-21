@@ -363,7 +363,7 @@ class ViewController extends Controller
 
     $args = wp_parse_args($args, $defaults);
 
-    $switchclass = ($args['switch_class'] !== false) ? 'class="' . $args['switch_class'] . '"' : '';
+    $switchclass = ($args['switch_class'] !== false) ? 'class="' . esc_attr($args['switch_class']) . '"' : '';
     $inputclass = $args['input_class'];
     $checked = checked($args['checked'], true, false);
     $name = esc_attr($args['name']);

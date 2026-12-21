@@ -944,8 +944,8 @@ Log::addTemp('HandleMediaImageUploadHook');
 
         $args = array(
                 'id'    => 'shortpixel_processing',
-                'title' => '<div id="' . $id . '" title="' . $tooltip . '"><span class="stats hidden">0</span><img alt="' . __('ShortPixel icon','shortpixel-image-optimiser') . '" src="'
-                         . plugins_url( 'res/img/'.$icon, SHORTPIXEL_PLUGIN_FILE ) . '" success-url="' . $successLink . '"><span class="shp-alert">!</span>'
+                'title' => '<div id="' . esc_attr($id) . '" title="' . esc_attr($tooltip) . '"><span class="stats hidden">0</span><img alt="' . __('ShortPixel icon','shortpixel-image-optimiser') . '" src="'
+                         . esc_url(plugins_url( 'res/img/'.$icon, SHORTPIXEL_PLUGIN_FILE )) . '" success-url="' . esc_url($successLink) . '"><span class="shp-alert">!</span>'
                          . '<div class="controls">
                               <span class="dashicons dashicons-controls-pause pause" title="' . __('Pause', 'shortpixel-image-optimiser') . '">&nbsp;</span>
                               <span class="dashicons dashicons-controls-play play" title="' . __('Resume', 'shortpixel-image-optimiser') . '">&nbsp;</span>

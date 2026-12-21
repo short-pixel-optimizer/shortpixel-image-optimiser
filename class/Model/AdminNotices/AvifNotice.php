@@ -87,7 +87,7 @@ class AvifNotice extends \ShortPixel\Model\AdminNoticeModel
  					 // http not ok, redirect etc. Shouldn't happen.
 					 if (is_null($response) || strpos($response, '200') === false)
 					 {
-						 $this->error_detail = sprintf(__('AVIF check could not be completed because the plugin could not retrieve %s %s %s. %s Please check the security/firewall settings and try again', 'shortpixel-image-optimiser'), '<a href="' . $url . '">', $url, '</a>', '<br>');
+						 $this->error_detail = sprintf(__('AVIF check could not be completed because the plugin could not retrieve %s %s %s. %s Please check the security/firewall settings and try again', 'shortpixel-image-optimiser'), '<a href="' . esc_url($url) . '">', $url, '</a>', '<br>');
 					 }
 					 elseif(is_null($contentType) || strpos($contentType, 'avif') === false)
 					 {

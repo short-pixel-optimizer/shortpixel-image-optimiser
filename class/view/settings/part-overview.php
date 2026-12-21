@@ -130,7 +130,7 @@ $bulkblock = $dashboard->bulkblock;
 
       <?php if (true == $bulkblock->show_button): ?>
 
-        <a class="dashboard-button" href="<?php echo $bulkblock->link ?>"><?php _e('Go to Bulk Processing', 'shortpixel-image-optimiser'); ?><i class='shortpixel-icon arrow-right'></i></a>
+        <a class="dashboard-button" href="<?php echo esc_url($bulkblock->link) ?>"><?php _e('Go to Bulk Processing', 'shortpixel-image-optimiser'); ?><i class='shortpixel-icon arrow-right'></i></a>
      <?php else : ?>
         <a class='dashboard-button not-visible'>&nbsp;</a>
      <?php endif; ?>

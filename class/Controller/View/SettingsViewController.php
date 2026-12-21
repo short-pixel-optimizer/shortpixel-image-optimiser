@@ -1123,7 +1123,7 @@ class SettingsViewController extends \ShortPixel\ViewController
                $title = $title . $icon;
           }
 
-          $html = sprintf('<a href="%s" class="%s" data-menu-link="%s" %s >%s</a>', $link, $class, $args['part'], $active, $title);
+          $html = sprintf('<a href="%s" class="%s" data-menu-link="%s" %s >%s</a>', esc_url($link), esc_attr($class), $args['part'], esc_attr($active), $title);
 
           return $html;
       }

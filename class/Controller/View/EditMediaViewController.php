@@ -585,7 +585,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
 					$dbid = $thumbObj->getMeta('databaseID');
 
-              $debugInfo['thumbnail-' . $size] = array('', "<div class='$size previewwrapper'><img src='" . $url . "'><p class='label'>
+              $debugInfo['thumbnail-' . $size] = array('', "<div class='" . esc_attr($size) . " previewwrapper'><img src='" . esc_url($url) . "'><p class='label'>
 							<b>URL:</b> $url ( $display_size - $width X $height ) <br><b>FileName:</b>  $filename <br>
               <b>FileDir:</b> $fileDir <br> <b> $backupText </b> $backup </p>
 							<p><b>Processable: </b> $processable <br> <b>Restorable:</b>  $restorable <br> <b>Record:</b> $hasrecord ($dbid) </p>

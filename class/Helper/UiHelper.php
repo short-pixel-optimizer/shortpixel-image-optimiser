@@ -216,7 +216,7 @@ class UiHelper
 	           $blocks_on = str_repeat('<span class="point checked">&nbsp;</span>', $rating);
 	           $blocks_off = str_repeat('<span class="point">&nbsp;</span>', (10- $rating));
 
-	           $output .= "<div class='thumb " . $thumbName . "' title='" . $title . "'>"
+	           $output .= "<div class='thumb " . esc_attr($thumbName) . "' title='" . esc_attr($title) . "'>"
 	                       . "<span class='thumb-name'>" .  $thumbName . '</span>' .
 	                        "<span class='optimize-bar'>" . $blocks_on . $blocks_off . "</span>
 	                      </div>";
@@ -1216,7 +1216,6 @@ class UiHelper
   public static function getIcon($path, $args = array())
   {
       $defaults = array(
-
       );
 
       $icon_url = plugins_url($path, SHORTPIXEL_PLUGIN_FILE);
@@ -1224,13 +1223,12 @@ class UiHelper
       $attr = '';
       if (isset($args['width']))
       {
-         $attr .= ' width="' . $args['width'] . '"';
-
+         $attr .= ' width="' . esc_attr($args['width']) . '"';
       }
 
       if (isset($args['height']))
       {
-         $attr . ' height="' . $args['height'] . '"';
+         $attr .= ' height="' . esc_attr($args['height']) . '"';
       }
 
 

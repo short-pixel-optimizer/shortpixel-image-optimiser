@@ -497,7 +497,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
                 if (substr_count($message, '%s') == 2)
                 {
-                     $message = sprintf($message, '<a href="' . $link . '" target="_blank">', '</a>'); 
+                     $message = sprintf($message, '<a href="' . esc_url($link) . '" target="_blank">', '</a>'); 
                 }
             }
             

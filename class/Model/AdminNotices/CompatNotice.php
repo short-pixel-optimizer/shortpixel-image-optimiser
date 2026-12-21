@@ -58,7 +58,7 @@ class CompatNotice extends \ShortPixel\Model\AdminNoticeModel
 						? wp_nonce_url( admin_url( 'admin-post.php?action=shortpixel_deactivate_conflict_plugin&plugin=' . urlencode( $plugin['path'] ) ), 'sp_deactivate_plugin_nonce' )
 						: $plugin['href'];
 				$message .= '<li class="sp-conflict-plugins-list"><strong>' . $plugin['name'] . '</strong>';
-				$message .= '<a href="' . $link . '" class="button button-primary">' . $action . '</a>';
+				$message .= '<a href="' . esc_url($link) . '" class="button button-primary">' . $action . '</a>';
 
 				if($plugin['details']) $message .= '<br>';
 				if($plugin['details']) $message .= '<span>' . $plugin['details'] . '</span>';
