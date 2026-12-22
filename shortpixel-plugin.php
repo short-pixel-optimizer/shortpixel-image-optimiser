@@ -202,20 +202,13 @@ class ShortPixelPlugin {
 	 * ready — loading it earlier causes a fatal on multisite. The
 	 * matching block in wp-shortpixel.php is commented out.
 	 *
-	 * The log path is set here, on `init`. The logger builds the "Logfile"
-	 * link of its debug box (shown with `SHORTPIXEL_DEBUG` in the URL) later,
-	 * on `admin_footer`, so the link points at this path.
-	 *
-	 * @todo On multisite the path is not set for a debug request: the
-	 *       logger decides on `wp_loaded` (after `init`) whether the
-	 *       `SHORTPIXEL_DEBUG` request parameter counts, so debugIsActive()
-	 *       is still false here and setLogPath() is skipped. The logger then
-	 *       writes to its fallback file in the uploads directory of the
-	 *       current site (`ShortPixel.log`) instead of
-	 *       `ShortpixelBackups/shortpixel_log`, and the debug box links to
-	 *       that file. Suggested fix: call setLogPath() without the
-	 *       debugIsActive() check; an inactive logger only remembers the
-	 *       path and creates no file.
+	 * The log path is set here, on `init`, on every request outside WP-CLI,
+	 * also when debugging is not active: an inactive logger only remembers
+	 * the path and creates no file. On multisite the logger decides on
+	 * `wp_loaded` (after `init`) whether the `SHORTPIXEL_DEBUG` request
+	 * parameter counts, so the path has to be known before that. The logger
+	 * builds the "Logfile" link of its debug box (shown with
+	 * `SHORTPIXEL_DEBUG` in the URL) later, on `admin_footer`, for this path.
 	 *
 	 * @return void
 	 */

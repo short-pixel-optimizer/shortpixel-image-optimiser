@@ -98,6 +98,11 @@ class AdminController extends \ShortPixel\Controller
      * not a valid/processable image, or when PDF optimization is disabled. Runs format
      * conversion if applicable, then adds the item to the optimization queue.
      *
+     * The conversion runs here only for an attachment added in this request
+     * (addAttachmentHook). Other plugins fire this filter again when they regenerate
+     * thumbnails, and WordPress's size list can be incomplete at that moment; such an
+     * image is left for the queue to convert.
+     *
      * @hook wp_generate_attachment_metadata
      *
      * @param array $meta WordPress attachment metadata array.
