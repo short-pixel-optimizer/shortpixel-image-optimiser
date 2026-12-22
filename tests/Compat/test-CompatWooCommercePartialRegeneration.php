@@ -21,7 +21,7 @@
  *     size list is complete again, and gets no second rows.
  *   - Optimized sizes are not sent again.
  *   - The filter SPIO uses as a signal for WooCommerce's background
- *     regeneration returns nothing (pinned defect).
+ *     regeneration returns the list of sizes it was given.
  *
  * The unlisted-thumbnail scan runs once per attachment and PHP process
  * (MediaLibraryModel::$unlistedChecked). A test is one process, so every
@@ -424,30 +424,27 @@ class CompatWooCommercePartialRegenerationTest extends SPIO_IntegrationTestCase 
 	}
 
 	// -------------------------------------------------------------------
-	// Pinned defects
+	// The WooCommerce size filter
 	// -------------------------------------------------------------------
 
 	/**
-	 * Pins a defect: SPIO's callback on WooCommerce's
-	 * `woocommerce_regenerate_images_intermediate_image_sizes` FILTER returns
-	 * nothing.
+	 * SPIO's callback on WooCommerce's
+	 * `woocommerce_regenerate_images_intermediate_image_sizes` filter hands
+	 * the list of sizes back.
 	 *
-	 * ShortPixel\Woocommerce::signalWC() only sets a flag. WooCommerce's
-	 * background regeneration (WC_Regenerate_Images_Request) uses the result
-	 * of that filter as the list of sizes to create, gets null, and WordPress
-	 * raises "foreach() argument must be of type array|object, null given"
-	 * in wp_get_registered_image_subsizes().
-	 *
-	 * @todo Suggested fix: signalWC( $sizes ) returns $sizes. When fixed,
-	 * this test fails; flip it: the filter returns the list it was given.
+	 * WooCommerce's background regeneration (WC_Regenerate_Images_Request)
+	 * uses the result of that filter as the list of sizes to create. A
+	 * callback that returns nothing leaves it with null, and WordPress raises
+	 * "foreach() argument must be of type array|object, null given" in
+	 * wp_get_registered_image_subsizes().
 	 */
-	public function test_signal_filter_returns_nothing_to_woocommerce_pinned_for_deferred_fix() {
+	public function test_signal_filter_returns_the_sizes_to_woocommerce() {
 		$sizes = array( 'woocommerce_thumbnail', 'woocommerce_gallery_thumbnail', 'woocommerce_single' );
 
 		$this->assertNotFalse( has_filter( 'woocommerce_regenerate_images_intermediate_image_sizes' ), 'Sentinel: SPIO listens on the WooCommerce filter.' );
 
 		$result = apply_filters( 'woocommerce_regenerate_images_intermediate_image_sizes', $sizes );
 
-		$this->assertNull( $result, 'Pinned: fixed? The filter returns the list of sizes again — flip this pin to assertSame( $sizes, $result ).' );
+		$this->assertSame( $sizes, $result, 'The filter returns the list of sizes it was given.' );
 	}
 }
