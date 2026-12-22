@@ -182,26 +182,12 @@ class Updater
      * @return bool True on success, false when the post does not exist or
      *              wp_update_post() returns a WP_Error.
      *
-     * @todo With `bypass_kses`, a wp_update_post() that returns a WP_Error
-     *       returns before kses_init() runs, so the kses filters stay removed
-     *       for the rest of the request and later saves by users without
-     *       `unfiltered_html` are not filtered. An exception from a save hook
-     *       has the same effect. Suggested fix: restore in a `finally` block
-     *       around wp_update_post().
-     * @todo An `$args` array without the `bypass_kses` key raises an
-     *       undefined index notice/warning. Suggested fix: merge with the
-     *       defaults first (wp_parse_args($args, ['bypass_kses' => false])).
-     * @todo kses_init() restores the filters the current user should have,
-     *       not the state before the call: filters a caller had removed on
-     *       purpose come back. Suggested fix: remember
-     *       has_filter('content_save_pre', 'wp_filter_post_kses') before
-     *       removing and call kses_init_filters() only when it was set.
      */
     public function updatePost($post_id, $content, $args = ['bypass_kses' => false])
     {
         global $wpdb;
 
-        $args = wp_parse_args([ 
+        $args = wp_parse_args($args, [ 
             'bypass_kses' => false, 
         ]); 
 
