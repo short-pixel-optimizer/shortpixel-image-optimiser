@@ -313,6 +313,7 @@ class AjaxController
 		$json->message = __('Became processor', 'shortpixel-image-optimiser');
 		$json->status = true;
 		$this->send($json);
+		exit();
 	}
 
 	/**
@@ -492,7 +493,7 @@ class AjaxController
 				break;
 			case 'recheckActive':
 				$this->checkActionAccess($action, 'is_editor');
-				$json = $this->recheckActive($json, $data);
+				$this->recheckActive($json, $data);
 				break;
 			case 'settings/changemode':
 				$this->handleChangeMode($data);
@@ -1734,7 +1735,10 @@ class AjaxController
 	 * - `aiPreserve`        string  (Optional) Boolean string; preserve existing AI data.
 	 *
 	 * Side effects: updates `createWebp`, `createAvif`, `doBackgroundProcess`,
-	 * `autoAIBulk`, `aiPreserve`, and optionally `processThumbnails` settings.
+	 * `autoAIBulk`, `aiPreserve`, `ai_content_replace` and optionally
+	 * `processThumbnails` settings. A setting the multisite network override
+	 * dictates is not written: the bulk page shows it locked, and a per-site
+	 * value would never be read.
 	 * Calls `BulkController::finishBulk()` for queues that are toggled off.
 	 *
 	 * Returns:
@@ -1742,13 +1746,6 @@ class AjaxController
 	 * - `$json->custom->stats` object  Updated custom queue statistics.
 	 * - `$json->total`         object  Aggregate totals.
 	 * - `$json->status`        bool    true.
-	 *
-	 * @todo On multisite with the network settings override enabled, the
-	 *       settings written here go to the per-site option while every read
-	 *       returns the network value, so the bulk selection is silently
-	 *       ignored. Show these options locked to the network values and
-	 *       skip the write, or mark the bulk keys `site_only` in
-	 *       SettingsModel.
 	 *
 	 * @param \stdClass $json JSON accumulator object.
 	 * @param array     $data Dispatch data array (unused).
@@ -1769,24 +1766,36 @@ class AjaxController
 		// Optional three-state content replacement mode for bulk runs.
 		$ai_content_replace = isset($_POST['ai_content_replace']) ? sanitize_text_field($_POST['ai_content_replace']) : null;
 
+		$selection = [
+			'createWebp' => $doWebp,
+			'createAvif' => $doAvif,
+			'doBackgroundProcess' => $backgroundProcess,
+			'autoAIBulk' => $doAi,
+		];
+
 		// Can be hidden
 		if (isset($_POST['thumbsActive'])) {
-			$doThumbs = filter_var(sanitize_text_field($_POST['thumbsActive']), FILTER_VALIDATE_BOOLEAN);
-			\wpSPIO()->settings()->processThumbnails = $doThumbs;
+			$selection['processThumbnails'] = filter_var(sanitize_text_field($_POST['thumbsActive']), FILTER_VALIDATE_BOOLEAN);
 		}
-
-		\wpSPIO()->settings()->createWebp = $doWebp;
-		\wpSPIO()->settings()->createAvif = $doAvif;
-		\wpSPIO()->settings()->doBackgroundProcess = $backgroundProcess;
-		\wpSPIO()->settings()->autoAIBulk = $doAi;
 
 		if (false === is_null($aiPreserve))
 		{
-			\wpSPIO()->settings()->aiPreserve = $aiPreserve;
+			$selection['aiPreserve'] = $aiPreserve;
 		}
 
 		if (! is_null($ai_content_replace) && in_array($ai_content_replace, ['none','missing','overwrite'], true)) {
-			\wpSPIO()->settings()->ai_content_replace = $ai_content_replace;
+			$selection['ai_content_replace'] = $ai_content_replace;
+		}
+
+		$settings = \wpSPIO()->settings();
+		foreach ($selection as $name => $value)
+		{
+			// The network value is what every read returns; the bulk page shows these locked.
+			if (true === $settings->isNetworkOverridden($name))
+			{
+				continue;
+			}
+			$settings->{$name} = $value;
 		}
 
 		$bulkControl = BulkController::getInstance();

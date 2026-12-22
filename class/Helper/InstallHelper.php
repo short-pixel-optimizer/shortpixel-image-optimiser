@@ -63,12 +63,20 @@ class InstallHelper
 		// Fresh install only (no settings stored yet): remove EXIF by default, as the
 		// setting recommends. Not done via the SettingsModel default, because unsaved
 		// settings fall back to the default at read time and existing sites would flip.
-		// @todo On multisite with the network settings override enabled this per-site
-		// value is never read: the site gets the network value, which is the model
-		// default (keep EXIF) when the network option holds no `exif` key. Apply the
-		// fresh-install default to the network option as well.
+		// On multisite the default goes to the network option as well, when that holds
+		// no `exif` yet: with the network override enabled a site reads the network
+		// value (the model default, keep EXIF, when nothing is stored), and the network
+		// settings form starts from the same default as a single-site install. Saving
+		// the network form always stores `exif`, so an admin's choice is never replaced.
 		if (false === get_option('spio_settings', false)) {
 			$settings->exif = 0;
+
+			if (is_multisite() && class_exists('\ShortPixel\Model\MultiSettingsModel')) {
+				$networkSettings = \ShortPixel\Model\MultiSettingsModel::getInstance();
+				if (true === $networkSettings->setIfEmpty('exif', 0)) {
+					$networkSettings->onShutdown(); // persist now, activation is a one-off request.
+				}
+			}
 		}
 
 		$settings->onActivate();

@@ -9,6 +9,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $approx = $this->view->approx;
+
+// Options a multisite network override dictates: every read returns the network
+// value, so they are shown locked and the bulk request does not write them.
+$settings = \wpSPIO()->settings();
+$networkLockedNotice = function ($names) use ($settings) {
+	foreach ((array) $names as $name) {
+		if (true === $settings->isNetworkOverridden($name)) {
+			echo '<p class="network-locked"><em>' . esc_html__('Some of these options are set by the network administrator and cannot be changed on this site.', 'shortpixel-image-optimiser') . '</em></p>';
+			return;
+		}
+	}
+};
 ?>
 
 
@@ -28,7 +40,6 @@ $approx = $this->view->approx;
                <?php esc_html_e('Items found:', 'shortpixel-image-optimiser'); ?> <span class="number" data-stats-total="total">x</span></p>
            </span>
          </div>
-
 
 				 <div class='loading skip'>
 					<nav>
@@ -91,7 +102,7 @@ $approx = $this->view->approx;
 					<div class='thumbnails optiongroup'>
 						<div class='switch_button'>
 							<label>
-								<input type="checkbox" class="switch" id="thumbnails_checkbox" <?php checked(\wpSPIO()->settings()->processThumbnails); ?>>
+								<input type="checkbox" class="switch" id="thumbnails_checkbox" <?php echo $this->disabledLockedAttr('processThumbnails'); ?> <?php checked(\wpSPIO()->settings()->processThumbnails); ?>>
 								<div class="the_switch">&nbsp; </div>
 							</label>
 						</div>
@@ -102,6 +113,7 @@ $approx = $this->view->approx;
 						</div>
 
 						<p><?php esc_html_e('It is recommended to process the WordPress thumbnails. These are the small images that are most often used in posts and pages. This option changes the global ShortPixel settings of your site.','shortpixel-image-optimiser'); ?></p>
+						<?php $networkLockedNotice('processThumbnails'); ?>
 
 					</div>
 				<?php endif; ?>
@@ -112,7 +124,7 @@ $approx = $this->view->approx;
 			 <div class='ai-images optiongroup'>
 				<div class='switch_button'>
 				<label>
-		               <input type="checkbox" class="switch" id="autoai_checkbox" name="autoai_checkbox"
+		               <input type="checkbox" class="switch" id="autoai_checkbox" name="autoai_checkbox" <?php echo $this->disableLockedAttr('autoAIBulk'); ?>
 		                <?php checked(\wpSPIO()->settings()->autoAIBulk); ?>  />
 		               <div class="the_switch">&nbsp; </div>
 	             </label>
@@ -124,7 +136,7 @@ $approx = $this->view->approx;
 
 				<div class='switch_button indent' id='ai_bulk_options'>
 				<label>
-		               <input type="checkbox" class="switch" id="aipreserve_checkbox" name="aipreserve_checkbox"
+		               <input type="checkbox" class="switch" id="aipreserve_checkbox" name="aipreserve_checkbox" <?php $this->disableLockedAttr('aiPreserve'); ?>
 		                <?php checked(\wpSPIO()->settings()->aiPreserve); ?>  />
 		               <div class="the_switch">&nbsp; </div>
 	             </label>
@@ -137,7 +149,7 @@ $approx = $this->view->approx;
 
 				 <div class='ai_content_replace_inline'>
 					<label for="ai_content_replace_select"><?php esc_html_e('Alt text in existing posts and pages:', 'shortpixel-image-optimiser'); ?></label>
-					<select id="ai_content_replace_select" name="ai_content_replace_select">
+					<select id="ai_content_replace_select" name="ai_content_replace_select" <?php echo $this->disableLockedAttr('ai_content_replace'); ?>>
 						<option value="none" <?php selected(\wpSPIO()->settings()->ai_content_replace, 'none'); ?>><?php esc_html_e("Don't change posts and pages", 'shortpixel-image-optimiser'); ?></option>
 						<option value="missing" <?php selected(\wpSPIO()->settings()->ai_content_replace, 'missing'); ?>><?php esc_html_e("Add alt text only where it's missing (recommended)", 'shortpixel-image-optimiser'); ?></option>
 						<option value="overwrite" <?php selected(\wpSPIO()->settings()->ai_content_replace, 'overwrite'); ?>><?php esc_html_e('Replace existing alt text', 'shortpixel-image-optimiser'); ?></option>
@@ -145,6 +157,7 @@ $approx = $this->view->approx;
 				 </div>
 				</div>	
 				<p><?php esc_html_e('These AI options change the global ShortPixel settings of your site.', 'shortpixel-image-optimiser'); ?></p>
+				<?php $networkLockedNotice(['autoAIBulk', 'aiPreserve', 'ai_content_replace']); ?>
 
 			 </div>
 
@@ -198,11 +211,12 @@ $approx = $this->view->approx;
 				<div class="option-block selection-settings">
 					 <h2><?php esc_html_e('Options','shortpixel-image-optimiser') ?>: </h2>
 						 <p><?php esc_html_e('Enable these options if you also want to create WebP/AVIF files. These options change the global ShortPixel settings of your site.','shortpixel-image-optimiser'); ?></p>
+						 <?php $networkLockedNotice(['createWebp', 'createAvif', 'doBackgroundProcess']); ?>
 		         <div class='optiongroup'  >
 		           <div class='switch_button'>
 
 		             <label>
-		               <input type="checkbox" class="switch" id="webp_checkbox" name="webp_checkbox"
+		               <input type="checkbox" class="switch" id="webp_checkbox" name="webp_checkbox" <?php echo $this->disableLockedAttr('createWebp'); ?>
 		                <?php checked(\wpSPIO()->settings()->createWebp); ?>  />
 		               <div class="the_switch">&nbsp; </div>
 		             </label>
@@ -218,7 +232,7 @@ $approx = $this->view->approx;
 					 <?php
 					 $avifEnabled = $this->access()->isFeatureAvailable('avif');
 					 $createAvifChecked = (\wpSPIO()->settings()->createAvif == 1 && $avifEnabled === true) ? true : false;
-					 $disabled = ($avifEnabled === false) ? 'disabled' : '';
+					 $disabled = ($avifEnabled === false) ? 'disabled' : $this->disableLockedAttr('createAvif');
 					 ?>
 
 
@@ -245,7 +259,7 @@ $approx = $this->view->approx;
           <div class='switch_button'>
 
             <label>
-              <input type="checkbox" class="switch" id="background_checkbox" name="background_checkbox"
+              <input type="checkbox" class="switch" id="background_checkbox" name="background_checkbox" <?php echo $this->disableLockedAttr('doBackgroundProcess'); ?>
                <?php checked(\wpSPIO()->settings()->doBackgroundProcess); ?>  data-action="ChangeBackgroundProcessSettingEvent" data-event="change"/>
               <div class="the_switch">&nbsp; </div>
             </label>

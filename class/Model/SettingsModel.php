@@ -462,6 +462,28 @@ class SettingsModel extends \ShortPixel\Model
 		}
 
 		/**
+		 * Reports whether a setting's value is currently dictated by the
+		 * multisite network settings.
+		 *
+		 * True when the network override is enabled and the setting is not
+		 * site-scoped: every read of it then returns the network value, so a
+		 * write to the per-site option would have no effect. Screens that let a
+		 * site change such a setting show it locked instead.
+		 *
+		 * @param string $name Setting name.
+		 * @return bool
+		 */
+		public function isNetworkOverridden($name)
+		{
+			if (false === $this->exists($name) || true === $this->isSiteScoped($name))
+			{
+				return false;
+			}
+
+			return $this->isNetworkOverrideEnabled();
+		}
+
+		/**
 		 * Returns a network-scope setting value when network override mode is enabled.
 		 *
 		 * Site-scoped fields (see isSiteScoped()) always return null, so the

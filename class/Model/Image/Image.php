@@ -247,7 +247,6 @@ Class Image extends \ShortPixel\Model\File\FileModel
          */
         protected function loadGDImage()
         {
-
             $image = @imagecreatefrompng($this->getFullPath());
 
             if (false !== $image)

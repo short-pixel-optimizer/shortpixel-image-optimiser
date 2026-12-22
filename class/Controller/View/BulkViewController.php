@@ -449,4 +449,11 @@ class BulkViewController extends \ShortPixel\ViewController
       return $view;
   }
 
+  public function disableLockedAttr(string $name): string
+  {
+     $settings = \wpSPIO()->settings(); 
+     	return (true === $settings->isNetworkOverridden($name)) ? 'disabled' : '';
+  }
+
+
 } // class
