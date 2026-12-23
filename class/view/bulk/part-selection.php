@@ -102,7 +102,7 @@ $networkLockedNotice = function ($names) use ($settings) {
 					<div class='thumbnails optiongroup'>
 						<div class='switch_button'>
 							<label>
-								<input type="checkbox" class="switch" id="thumbnails_checkbox" <?php echo $this->disabledLockedAttr('processThumbnails'); ?> <?php checked(\wpSPIO()->settings()->processThumbnails); ?>>
+								<input type="checkbox" class="switch" id="thumbnails_checkbox" <?php echo $this->disableLockedAttr('processThumbnails'); ?> <?php checked(\wpSPIO()->settings()->processThumbnails); ?>>
 								<div class="the_switch">&nbsp; </div>
 							</label>
 						</div>
