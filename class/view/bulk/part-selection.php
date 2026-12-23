@@ -136,7 +136,7 @@ $networkLockedNotice = function ($names) use ($settings) {
 
 				<div class='switch_button indent' id='ai_bulk_options'>
 				<label>
-		               <input type="checkbox" class="switch" id="aipreserve_checkbox" name="aipreserve_checkbox" <?php $this->disableLockedAttr('aiPreserve'); ?>
+		               <input type="checkbox" class="switch" id="aipreserve_checkbox" name="aipreserve_checkbox" <?php echo $this->disableLockedAttr('aiPreserve'); ?>
 		                <?php checked(\wpSPIO()->settings()->aiPreserve); ?>  />
 		               <div class="the_switch">&nbsp; </div>
 	             </label>
