@@ -139,8 +139,6 @@ class Woocommerce
 				}
 				$fs = \wpSPIO()->filesystem();
 
-				Log::addTemp('Woo commerce, handleCreateImmies');
-
 				$mediaImage = $fs->getMediaImage($attach_id);
 				$changes = false;
 				if (is_object($mediaImage))

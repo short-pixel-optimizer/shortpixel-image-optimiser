@@ -111,7 +111,7 @@ class AdminController extends \ShortPixel\Controller
      */
     public function handleImageUploadHook($meta, $id)
     {
-Log::addTemp('HandleMediaImageUploadHook');
+
         // Media only hook
 				if ( in_array($id, self::$preventUploadHook))
 				{
