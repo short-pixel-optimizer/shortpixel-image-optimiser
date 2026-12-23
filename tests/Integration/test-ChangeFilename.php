@@ -1774,4 +1774,70 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$this->assertSame( $options, $page[0]['settings']['options'], 'The page slider options stay the same JSON string.' );
 		$this->assertSame( $options, $components[0]['elements'][0]['settings']['options'], 'The component slider options stay the same JSON string.' );
 	}
+
+	// -------------------------------------------------------------------
+	// A rename never changes the extension
+	// -------------------------------------------------------------------
+
+	/**
+	 * Pins a known defect: Change Filename changes the extension of a file
+	 * whose name before the dot equals its extension (`jpg.jpg`). The new
+	 * name is built by replacing the old base name everywhere in the file
+	 * name, so the extension is replaced as well: the main file, every
+	 * thumbnail and the stored metadata end up with the new name as their
+	 * extension. A rename must only ever change the part before the
+	 * extension; with this defect the user chooses the extension.
+	 *
+	 * @todo In OptimizeAiController::replaceFiles() and replaceMetaData(),
+	 *       LocalBackupModel::renameBackup() and the offload integration
+	 *       (wp-offload-media.php): replace only the leading base name and
+	 *       keep the rest of the file name, and refuse the rename when the
+	 *       extension of a target differs from the extension of its source.
+	 * When fixed, this test fails; flip it: the renamed main file and its
+	 * thumbnails keep the `.jpg` extension and no file with another
+	 * extension is created.
+	 */
+	public function test_rename_changes_the_extension_when_the_file_base_equals_it_pinned_for_deferred_fix() {
+		$source = trailingslashit( get_temp_dir() ) . 'jpg.jpg';
+		copy( $this->fixturePath( 'fixture-small.jpg' ), $source );
+		$attachment_id = $this->uploadFile( $source );
+		unlink( $source );
+		$this->purgeQueueTable();
+
+		$old_file = get_attached_file( $attachment_id );
+		$dir      = trailingslashit( dirname( $old_file ) );
+		$new_base = 'holiday-' . strtolower( wp_generate_password( 6, false ) );
+
+		// SENTINELS: the name before the dot equals the extension, and the image has thumbnails.
+		$this->assertSame( 'jpg.jpg', basename( $old_file ), 'Sentinel: the attachment is stored as jpg.jpg.' );
+		$sizes = wp_get_attachment_metadata( $attachment_id )['sizes'] ?? array();
+		$this->assertNotEmpty( $sizes, 'Sentinel: the attachment has thumbnails.' );
+
+		try {
+			list( $result ) = $this->renameViaEngine( $attachment_id, $new_base );
+			$this->assertTrue( $result, 'Sentinel: the rename ran to its end.' );
+			$this->assertFileDoesNotExist( $old_file, 'Sentinel: the old main file is gone, so the rename really moved it.' );
+
+			clean_post_cache( $attachment_id );
+			$new_file = get_attached_file( $attachment_id, true );
+			$this->assertStringStartsWith( $dir . $new_base, $new_file, 'Sentinel: the attachment carries the new base name.' );
+
+			// THE PIN: the extension followed the new name.
+			$this->assertFileDoesNotExist( $dir . $new_base . '.jpg', 'Pinned: fixed? The renamed main file keeps its .jpg extension — flip this pin.' );
+			$this->assertSame( $new_base, pathinfo( $new_file, PATHINFO_EXTENSION ), 'Pinned: fixed? The stored file name keeps its .jpg extension — flip this pin.' );
+
+			$not_jpg = array();
+			foreach ( wp_get_attachment_metadata( $attachment_id )['sizes'] ?? array() as $size ) {
+				if ( 'jpg' !== pathinfo( $size['file'], PATHINFO_EXTENSION ) ) {
+					$not_jpg[] = $size['file'];
+				}
+			}
+			$this->assertNotEmpty( $not_jpg, 'Pinned: fixed? Every thumbnail keeps its .jpg extension — flip this pin.' );
+		} finally {
+			// The files with the wrong extension are not all known to WordPress: remove them here.
+			foreach ( (array) glob( $dir . $new_base . '*' ) as $leftover ) {
+				@unlink( $leftover );
+			}
+		}
+	}
 }
