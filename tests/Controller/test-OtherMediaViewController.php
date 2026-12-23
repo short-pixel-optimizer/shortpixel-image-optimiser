@@ -4,7 +4,8 @@
  *
  * Focus areas:
  *   - Constructor reads GET parameters into $currentPage, $orderby, $order,
- *     $search, $show_hidden.
+ *     $search, $show_hidden; $order accepts only asc/desc and $search only
+ *     a string.
  *   - loadScreenPerPageOption() — returns default when option is absent or zero;
  *     returns the stored value when positive.
  *   - getHeadings() — returns an array with expected column keys.
@@ -13,7 +14,8 @@
  *   - setScreenOption() — returns intval when the option matches the constant;
  *     passes $status through for other options.
  *   - getPagination() — returns false when total_items <= items_per_page;
- *     returns a non-empty string when there are multiple pages.
+ *     returns a non-empty string when there are multiple pages; the hidden
+ *     fields of its form are escaped.
  *
  * NOT covered here:
  *   - load() — calls loadView() which requires a template on disk + WordPress screen.
@@ -175,6 +177,52 @@ class OtherMediaViewControllerTest extends WP_UnitTestCase {
 		$c = new OtherMediaViewController();
 
 		$this->assertSame( 'landscape', $this->getProtected( $c, 'search' ) );
+	}
+
+	public function test_constructor_accepts_asc_as_order() {
+		$_GET     = array( 'order' => 'asc' );
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+
+		$c = new OtherMediaViewController();
+
+		$this->assertSame( 'asc', $this->getProtected( $c, 'order' ) );
+	}
+
+	/**
+	 * The order ends up in the column heading links and in the hidden
+	 * fields of the pagination form, so only the two known directions are
+	 * accepted: anything else falls back to the default.
+	 *
+	 * @dataProvider provideOrderValuesThatAreNotADirection
+	 */
+	public function test_constructor_falls_back_to_desc_for_an_order_that_is_not_a_direction( $order ) {
+		$_GET     = array( 'order' => $order );
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+
+		$c = new OtherMediaViewController();
+
+		$this->assertSame( 'desc', $this->getProtected( $c, 'order' ) );
+	}
+
+	public function provideOrderValuesThatAreNotADirection(): array {
+		return array(
+			'attribute breakout' => array( 'asc" onmouseover="alert(1)' ),
+			'sql fragment'       => array( 'asc; DROP TABLE wp_posts' ),
+			'unknown word'       => array( 'sideways' ),
+			'array'              => array( array( 'asc' ) ),
+		);
+	}
+
+	public function test_constructor_sets_search_to_false_when_s_is_not_a_string() {
+		$_GET     = array( 's' => array( 'landscape' ) );
+		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+
+		$c = new OtherMediaViewController();
+
+		$this->assertFalse( $this->getProtected( $c, 'search' ) );
 	}
 
 	// -----------------------------------------------------------------
@@ -378,5 +426,27 @@ class OtherMediaViewControllerTest extends WP_UnitTestCase {
 		$this->assertIsString( $result );
 		// Sentinel: the current page number must appear in the markup.
 		$this->assertStringContainsString( '2', $result );
+	}
+
+	/**
+	 * The pagination form repeats the current search, order and orderby as
+	 * hidden fields. The search text comes from the request and may hold a
+	 * quote, which must not be able to close the value attribute.
+	 */
+	public function test_getPagination_escapes_the_search_text_in_its_hidden_field() {
+		$c = $this->freshController();
+		$this->setProtected( $c, 'total_items', 60 );
+		$this->setProtected( $c, 'items_per_page', 20 );
+		$this->setProtected( $c, 'currentPage', 2 );
+		$this->setProtected( $c, 'orderby', 'id' );
+		$this->setProtected( $c, 'order', 'desc' );
+		$this->setProtected( $c, 'search', 'x" onmouseover="alert(1)' );
+
+		$result = $this->invokeProtected( $c, 'getPagination' );
+
+		$this->assertIsString( $result );
+		$this->assertStringContainsString( '<input type="hidden" name="orderby" value="id">', $result, 'Sentinel: the page arguments are printed as hidden fields.' );
+		$this->assertStringContainsString( '<input type="hidden" name="s" value="x&quot; onmouseover=&quot;alert(1)">', $result );
+		$this->assertStringNotContainsString( 'value="x" onmouseover="alert(1)"', $result );
 	}
 }

@@ -923,6 +923,80 @@ class MultisiteTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * With the network override enabled, the selection panel of the bulk
+	 * page shows every option the network dictates as disabled, with a note
+	 * that the network administrator sets them: thumbnails, the three AI
+	 * options, WebP, AVIF and background mode. A switch left enabled would
+	 * let the user make a choice that is never saved.
+	 */
+	public function test_bulk_selection_panel_shows_network_overridden_options_locked() {
+		update_site_option(
+			'spio_wpmu',
+			array(
+				'network_settings_override_enabled' => true,
+				// Thumbnails off: only then the panel offers the thumbnails switch.
+				'processThumbnails'                 => false,
+				// AI on: only then the panel offers the AI options.
+				'enable_ai'                         => true,
+			)
+		);
+		$this->resetPluginSingletons();
+
+		$settings = \wpSPIO()->settings();
+		$this->assertTrue( $settings->isNetworkOverrideEnabled(), 'Sentinel: the override is on.' );
+		$this->assertFalse( (bool) $settings->processThumbnails, 'Sentinel: thumbnail processing reads off from the network.' );
+		$this->assertTrue( (bool) $settings->enable_ai, 'Sentinel: AI reads on from the network.' );
+
+		$ref        = new ReflectionClass( \ShortPixel\Controller\View\BulkViewController::class );
+		$controller = $ref->newInstanceWithoutConstructor();
+
+		$viewProp = new ReflectionProperty( \ShortPixel\ViewController::class, 'view' );
+		$viewProp->setAccessible( true );
+		$approxMethod = $ref->getMethod( 'getApproxData' );
+		$approxMethod->setAccessible( true );
+		$view          = new \stdClass();
+		$view->notices = null;
+		$view->data    = null;
+		$view->approx  = $approxMethod->invoke( $controller );
+		$viewProp->setValue( $controller, $view );
+
+		$level = ob_get_level();
+		ob_start();
+		try {
+			$controller->loadView( 'bulk/part-selection', false );
+			$html = (string) ob_get_contents();
+		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
+		}
+
+		$this->assertStringContainsString( 'data-action="CreateBulk"', $html, 'Sentinel: the panel rendered to its last button.' );
+
+		$locked = array(
+			'thumbnails_checkbox',
+			'autoai_checkbox',
+			'aipreserve_checkbox',
+			'ai_content_replace_select',
+			'webp_checkbox',
+			'avif_checkbox',
+			'background_checkbox',
+		);
+		foreach ( $locked as $id ) {
+			$this->assertSame( 1, preg_match( '/<(?:input|select)\b[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $match ), "Sentinel: the panel holds one input or select with id $id." );
+			$this->assertMatchesRegularExpression( '/\sdisabled[\s>\/]/', $match[0], "$id is dictated by the network and must be shown disabled." );
+		}
+
+		// The media and custom switches are not settings: they stay usable.
+		foreach ( array( 'media_checkbox', 'custom_checkbox' ) as $id ) {
+			$this->assertSame( 1, preg_match( '/<input\b[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $match ), "Sentinel: the panel holds one input with id $id." );
+			$this->assertStringNotContainsString( 'disabled', $match[0], "$id is not a network setting and must stay enabled." );
+		}
+
+		$this->assertSame( 3, substr_count( $html, 'class="network-locked"' ), 'Each of the three option groups (thumbnails, AI, WebP/AVIF/background) carries the network note.' );
+	}
+
+	/**
 	 * A fresh install removes EXIF by default
 	 * (InstallHelper::activatePlugin() writes exif=0 when the site has no
 	 * settings yet). With the network override enabled the site reads the
