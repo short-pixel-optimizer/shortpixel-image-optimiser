@@ -130,7 +130,8 @@ class ShortPixelPlugin {
 	 *      here short-circuit the whole plugin. Hook at priority < 5.
 	 *   4. Instantiate `FrontController` (front-end asset delivery hooks),
 	 *      `AdminController` (singleton — most admin behaviour lives here),
-	 *      and `AdminNoticesController` (admin_notices dispatcher).
+	 *      and, on admin requests only, `AdminNoticesController`
+	 *      (admin_notices dispatcher).
 	 *   5. Wire ajax hooks now (they don't need `init`).
 	 *   6. Boot the WP-CLI controller when `WP_CLI` is defined.
 	 *   7. Schedule `init`, `initHooks`, `admin_init` for the WP action hooks
@@ -160,7 +161,12 @@ class ShortPixelPlugin {
 
 		$front        = new Controller\FrontController(); // init front checkers
 		$admin        = Controller\AdminController::getInstance();
-		$adminNotices = Controller\AdminNoticesController::getInstance(); // Hook in the admin notices.
+		// Admin requests only: building the controller reads the notices option,
+		// and admin_notices never fires elsewhere. Code that adds a notice from
+		// another context creates the instance itself through getInstance().
+		if ( is_admin() ) {
+			Controller\AdminNoticesController::getInstance(); // Hook in the admin notices.
+		}
 
 		// Abilities API integration (WP 6.9+). Hooks on abilities_api_init, silent no-op on older WP
 		Controller\Abilities\AbilitiesController::getInstance();

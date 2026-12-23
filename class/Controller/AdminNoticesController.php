@@ -108,7 +108,8 @@ class AdminNoticesController extends \ShortPixel\Controller
 		 * every version change. Two groups are cleared:
 		 *
 		 * - Notices used in older plugin versions that are no longer relevant
-		 *   (`MSG_FEATURE_SMARTCROP`, `MSG_FEATURE_HEIC`, `MSG_AVIF_ERROR`), so
+		 *   (`MSG_FEATURE_SMARTCROP`, `MSG_FEATURE_HEIC`, `MSG_AVIF_ERROR`, the
+		 *   4.x bulk-upgrade notice `UpgradeNotice201`), so
 		 *   stale notices do not linger after an upgrade.
 		 * - Notices that are still in use but whose stored copy may predate a
 		 *   change in their definition (`MSG_REVIEW_REMINDER`). A persistent
@@ -126,6 +127,11 @@ class AdminNoticesController extends \ShortPixel\Controller
 			Notices::removeNoticeByID('MSG_FEATURE_SMARTCROP');
 			Notices::removeNoticeByID('MSG_FEATURE_HEIC');
 			Notices::removeNoticeByID('MSG_AVIF_ERROR');
+			// Bulk-upgrade notice of the 4.x line. Its stored copy carries a
+			// callback holding the whole 4.x AdminNoticesController, whose
+			// `form_action` property is no longer declared, so unserialising
+			// the option raises a dynamic-property deprecation on PHP 8.2+.
+			Notices::removeNoticeByID('UpgradeNotice201');
 
 			// Not old, but re-created on upgrade so the stored copy picks up the
 			// current definition (see the docblock).

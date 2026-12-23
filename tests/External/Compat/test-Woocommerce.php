@@ -4,7 +4,8 @@
  *
  * Focus:
  *   - Constructor defers wiring to `plugins_loaded`
- *   - signalWC flips the static $SIGNAL flag true
+ *   - signalWC flips the static $SIGNAL flag true and returns the size
+ *     list it was given unchanged (it is a filter callback)
  *   - handleCreateImages state machine:
  *     · Signal off → passthrough, no state mutation
  *     · Signal on + empty new_sizes → passthrough, signal disarmed
@@ -56,10 +57,12 @@ class WoocommerceTest extends WP_UnitTestCase {
 	public function test_signalWC_flips_the_SIGNAL_static_flag_true() {
 		$this->assertFalse( $this->getSignal(), 'test setup issue: SIGNAL should start false' );
 
-		$c = new Woocommerce();
-		$c->signalWC();
+		$sizes  = array( 'thumbnail' => array( 'width' => 150 ) );
+		$c      = new Woocommerce();
+		$result = $c->signalWC( $sizes );
 
 		$this->assertTrue( $this->getSignal() );
+		$this->assertSame( $sizes, $result, 'signalWC is a filter: it must return the size list unchanged' );
 	}
 
 	public function test_handleCreateImages_passes_new_sizes_through_when_signal_is_off() {
@@ -78,7 +81,7 @@ class WoocommerceTest extends WP_UnitTestCase {
 
 	public function test_handleCreateImages_disarms_signal_and_passes_through_when_new_sizes_is_empty() {
 		$c = new Woocommerce();
-		$c->signalWC(); // arm the signal
+		$c->signalWC( array() ); // arm the signal
 		$this->assertTrue( $this->getSignal(), 'test setup issue: signal should be armed' );
 
 		$result = $c->handleCreateImages( array(), array(), 0 );

@@ -95,7 +95,8 @@ class Woocommerce
 		 * `intermediate_image_sizes_advanced` fire is a regeneration
 		 * (not a fresh upload) and should drop optimised state.
 		 *
-		 * @return void
+		 * @param array $unfiltered_sizes Size list passed by the WC filter.
+		 * @return array The same size list, unchanged.
 		 */
 		// This hook is ran just before create new images / regenerating them. Only then signal to check for optimized thumbs et al.
 		public function signalWC($unfiltered_sizes)

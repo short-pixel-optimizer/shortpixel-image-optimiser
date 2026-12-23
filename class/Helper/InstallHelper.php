@@ -156,7 +156,8 @@ class InstallHelper
 	 *
 	 * Delegates queue and API key removal to their respective controllers,
 	 * deletes the promo banner's dismissals option (`spio-promo-banner`), then
-	 * deletes known transients stored by the plugin.
+	 * deletes known transients, the quota option and the notices option
+	 * (`ShortPixel-notices`, which also holds the notice dismissals).
 	 *
 	 * @return void
 	 */
@@ -173,6 +174,8 @@ class InstallHelper
 		delete_transient('avif_server_check');
 		delete_transient(QuotaController::CACHE_NAME);
 		delete_option(QuotaController::OPTION_NAME);
+		// Stored notices and their dismissals (NoticeController's option).
+		delete_option('ShortPixel-notices');
 	}
 
 	/**
