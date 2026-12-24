@@ -962,7 +962,12 @@ class OptimizeAiController extends OptimizerBase
 
             $targetFileObj = $fs->getFile($target_path);
             if ($targetFileObj->exists()) {
-                Log::addWarn('Replace files found filename conflict and didnt run', $targetFileObj->getFullPath());
+                if ($newFileBase !== $base_filename && basename($target_path) === $sourceFiles[$key]->getFileName()) {
+                    // The new name equals the old one, so the conflict is the file itself.
+                    Log::addWarn('Replace files didnt run, file does not start with the base name "' . $base_filename . '"', $targetFileObj->getFullPath());
+                } else {
+                    Log::addWarn('Replace files found filename conflict and didnt run', $targetFileObj->getFullPath());
+                }
                 return false;
             }
 
