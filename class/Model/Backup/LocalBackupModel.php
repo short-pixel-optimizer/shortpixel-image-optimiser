@@ -7,6 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShortPixel\Controller\ResponseController;
+use ShortPixel\Helper\UtilHelper;
 use ShortPixel\Model\File\FileModel;
 use ShortPixel\Model\Image\ImageModel;
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
@@ -407,7 +408,15 @@ class LocalBackupModel extends BackupModel
                     
                     // Construct the new backup filename by replacing the old base name
                     $oldFileName = $oldBackupFile->getFileName();
-                    $newFileName = str_replace($oldBaseFileName, $newBaseFileName, $oldFileName);
+                    $newFileName = UtilHelper::replaceFileBase($oldFileName, $oldBaseFileName, $newBaseFileName);
+
+                    // A rename may never change the extension.
+                    if (false === UtilHelper::hasSameExtension($oldFileName, $newFileName))
+                    {
+                         Log::addWarn('Backup rename would change the file extension: ' . $oldBackupPath);
+                         $success = false;
+                         continue;
+                    }
                     
                     // Build the full path for the new backup file
                     $newBackupPath = $backupDirectory->getPath() . $newFileName;
@@ -429,9 +438,8 @@ class LocalBackupModel extends BackupModel
                          continue;
                     }
                                         
-                    // Update the cache with the new backup file path
-                    $newImageName = str_replace($oldBaseFileName, $newBaseFileName, (string) $imageName);
-                    $newBackupFiles[$newImageName] = [
+                    // Update the cache with the new backup file path. The key is the size name, which a rename does not change.
+                    $newBackupFiles[$imageName] = [
                          'has_backup' => $backupData['has_backup'],
                          'file' => $newBackupPath,
                          'has_own_file' => $backupData['has_own_file'],

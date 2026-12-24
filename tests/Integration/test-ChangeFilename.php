@@ -44,6 +44,7 @@
  */
 
 use ShortPixel\Controller\AjaxController;
+use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\Controller\Optimizer\OptimizeAiController;
 use ShortPixel\Model\Queue\QueueItem;
 
@@ -1779,39 +1780,33 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	// A rename never changes the extension
 	// -------------------------------------------------------------------
 
-	/**
-	 * Pins a known defect: Change Filename changes the extension of a file
-	 * whose name before the dot equals its extension (`jpg.jpg`). The new
-	 * name is built by replacing the old base name everywhere in the file
-	 * name, so the extension is replaced as well: the main file, every
-	 * thumbnail and the stored metadata end up with the new name as their
-	 * extension. A rename must only ever change the part before the
-	 * extension; with this defect the user chooses the extension.
-	 *
-	 * @todo In OptimizeAiController::replaceFiles() and replaceMetaData(),
-	 *       LocalBackupModel::renameBackup() and the offload integration
-	 *       (wp-offload-media.php): replace only the leading base name and
-	 *       keep the rest of the file name, and refuse the rename when the
-	 *       extension of a target differs from the extension of its source.
-	 * When fixed, this test fails; flip it: the renamed main file and its
-	 * thumbnails keep the `.jpg` extension and no file with another
-	 * extension is created.
-	 */
-	public function test_rename_changes_the_extension_when_the_file_base_equals_it_pinned_for_deferred_fix() {
-		$source = trailingslashit( get_temp_dir() ) . 'jpg.jpg';
+	/** Upload the small fixture under a chosen file name. */
+	private function uploadFixtureAs( string $filename ): int {
+		$source = trailingslashit( get_temp_dir() ) . $filename;
 		copy( $this->fixturePath( 'fixture-small.jpg' ), $source );
 		$attachment_id = $this->uploadFile( $source );
 		unlink( $source );
 		$this->purgeQueueTable();
+		$this->assertSame( $filename, basename( get_attached_file( $attachment_id ) ), 'Sentinel: the attachment is stored as ' . $filename . '.' );
+		return $attachment_id;
+	}
 
-		$old_file = get_attached_file( $attachment_id );
-		$dir      = trailingslashit( dirname( $old_file ) );
-		$new_base = 'holiday-' . strtolower( wp_generate_password( 6, false ) );
+	/** File names in the metadata sizes of an attachment. */
+	private function sizeFiles( int $attachment_id ): array {
+		return array_values( array_unique( wp_list_pluck( wp_get_attachment_metadata( $attachment_id )['sizes'] ?? array(), 'file' ) ) );
+	}
 
-		// SENTINELS: the name before the dot equals the extension, and the image has thumbnails.
-		$this->assertSame( 'jpg.jpg', basename( $old_file ), 'Sentinel: the attachment is stored as jpg.jpg.' );
-		$sizes = wp_get_attachment_metadata( $attachment_id )['sizes'] ?? array();
-		$this->assertNotEmpty( $sizes, 'Sentinel: the attachment has thumbnails.' );
+	/**
+	 * A rename only changes the part before the extension, also for a file
+	 * whose name before the dot equals its extension (`jpg.jpg`): the main
+	 * file, the thumbnails and the stored metadata keep `.jpg`.
+	 */
+	public function test_rename_keeps_the_extension_when_the_file_base_equals_it() {
+		$attachment_id = $this->uploadFixtureAs( 'jpg.jpg' );
+		$old_file      = get_attached_file( $attachment_id );
+		$dir           = trailingslashit( dirname( $old_file ) );
+		$new_base      = 'holiday-' . strtolower( wp_generate_password( 6, false ) );
+		$this->assertNotEmpty( $this->sizeFiles( $attachment_id ), 'Sentinel: the attachment has thumbnails.' );
 
 		try {
 			list( $result ) = $this->renameViaEngine( $attachment_id, $new_base );
@@ -1819,25 +1814,105 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 			$this->assertFileDoesNotExist( $old_file, 'Sentinel: the old main file is gone, so the rename really moved it.' );
 
 			clean_post_cache( $attachment_id );
-			$new_file = get_attached_file( $attachment_id, true );
-			$this->assertStringStartsWith( $dir . $new_base, $new_file, 'Sentinel: the attachment carries the new base name.' );
+			$this->assertSame( $dir . $new_base . '.jpg', get_attached_file( $attachment_id, true ), 'The stored file name keeps its .jpg extension.' );
+			$this->assertFileExists( $dir . $new_base . '.jpg', 'The renamed main file keeps its .jpg extension.' );
 
-			// THE PIN: the extension followed the new name.
-			$this->assertFileDoesNotExist( $dir . $new_base . '.jpg', 'Pinned: fixed? The renamed main file keeps its .jpg extension — flip this pin.' );
-			$this->assertSame( $new_base, pathinfo( $new_file, PATHINFO_EXTENSION ), 'Pinned: fixed? The stored file name keeps its .jpg extension — flip this pin.' );
-
-			$not_jpg = array();
-			foreach ( wp_get_attachment_metadata( $attachment_id )['sizes'] ?? array() as $size ) {
-				if ( 'jpg' !== pathinfo( $size['file'], PATHINFO_EXTENSION ) ) {
-					$not_jpg[] = $size['file'];
-				}
+			$sizes = $this->sizeFiles( $attachment_id );
+			$this->assertNotEmpty( $sizes, 'Sentinel: the thumbnails are still registered.' );
+			foreach ( $sizes as $file ) {
+				$this->assertMatchesRegularExpression( '/^' . preg_quote( $new_base, '/' ) . '-\d+x\d+\.jpg$/', $file, 'Every thumbnail keeps its size suffix and extension.' );
+				$this->assertFileExists( $dir . $file );
 			}
-			$this->assertNotEmpty( $not_jpg, 'Pinned: fixed? Every thumbnail keeps its .jpg extension — flip this pin.' );
+			foreach ( (array) glob( $dir . $new_base . '*' ) as $file ) {
+				$this->assertSame( 'jpg', pathinfo( $file, PATHINFO_EXTENSION ), 'No file with another extension is created.' );
+			}
 		} finally {
-			// The files with the wrong extension are not all known to WordPress: remove them here.
 			foreach ( (array) glob( $dir . $new_base . '*' ) as $leftover ) {
 				@unlink( $leftover );
 			}
 		}
+	}
+
+	/** File names whose base occurs in the extension of the main file or of its webp companion. */
+	public function extensionLikeNames(): array {
+		return array(
+			'base equals the extension'        => array( 'jpg.jpg' ),
+			'base is a part of the extension'  => array( 'pg.jpg' ),
+			'base equals the webp companion'   => array( 'webp.jpg' ),
+		);
+	}
+
+	/**
+	 * An Author renaming an own attachment through the AJAX action can not
+	 * turn any file of the image into a PHP file.
+	 *
+	 * @dataProvider extensionLikeNames
+	 */
+	public function test_author_can_not_create_a_php_file_with_a_rename( string $filename ) {
+		$this->_setRole( 'author' );
+		$attachment_id = $this->uploadFixtureAs( $filename );
+		$old_file      = get_attached_file( $attachment_id );
+		$dir           = trailingslashit( dirname( $old_file ) );
+		copy( $this->fixturePath( 'fixture-large.webp' ), $old_file . '.webp' );
+		$this->resetPluginSingletons();
+
+		try {
+			$response = $this->doReplaceFileName( $attachment_id, 'php' );
+			$this->assertFalse( $this->renameResult( $response )->is_error, 'Sentinel: the rename was allowed and ran.' );
+			$this->assertFileDoesNotExist( $old_file, 'Sentinel: the old main file is gone.' );
+
+			$this->assertFileExists( $dir . 'php.jpg' );
+			$this->assertFileExists( $dir . 'php.jpg.webp' );
+			foreach ( (array) glob( $dir . 'php*' ) as $file ) {
+				$this->assertContains( pathinfo( $file, PATHINFO_EXTENSION ), array( 'jpg', 'webp' ), basename( $file ) . ' must keep an image extension.' );
+			}
+		} finally {
+			foreach ( array_merge( (array) glob( $dir . 'php*' ), array( $old_file . '.webp' ) ) as $leftover ) {
+				@unlink( $leftover );
+			}
+		}
+	}
+
+	/** A base name that occurs again in the size suffix is only replaced at the start. */
+	public function test_rename_keeps_the_size_suffix_when_it_contains_the_file_base() {
+		$attachment_id = $this->uploadFixtureAs( '1.jpg' );
+		$dir           = trailingslashit( dirname( get_attached_file( $attachment_id ) ) );
+		$old_sizes     = $this->sizeFiles( $attachment_id );
+		$this->assertContains( '1-150x150.jpg', $old_sizes, 'Sentinel: a size suffix contains the file base.' );
+
+		$new_base       = 'beach-' . strtolower( wp_generate_password( 6, false ) );
+		list( $result ) = $this->renameViaEngine( $attachment_id, $new_base );
+		$this->assertTrue( $result, 'Sentinel: the rename ran to its end.' );
+
+		clean_post_cache( $attachment_id );
+		$expected = array_map(
+			function ( $file ) use ( $new_base ) {
+				return $new_base . substr( $file, 1 );
+			},
+			$old_sizes
+		);
+		$this->assertSame( $expected, $this->sizeFiles( $attachment_id ) );
+		foreach ( $expected as $file ) {
+			$this->assertFileExists( $dir . $file );
+		}
+	}
+
+	/** The backup keeps its extension as well and is still found under the new name. */
+	public function test_backup_is_found_after_renaming_a_file_whose_base_equals_the_extension() {
+		$attachment_id = $this->uploadFixtureAs( 'jpg.jpg' );
+		$imageModel    = $this->freshImageModel( $attachment_id );
+		\wpSPIO()->settings()->backupImages = 1;
+		$this->assertTrue( BackupController::getBackupController()->getModel( $imageModel )->createBackupFile( $imageModel ), 'Sentinel: the backup was created.' );
+
+		$new_base       = 'backup-' . strtolower( wp_generate_password( 6, false ) );
+		list( $result ) = $this->renameViaEngine( $attachment_id, $new_base );
+		$this->assertTrue( $result, 'Sentinel: the rename ran to its end.' );
+
+		clean_post_cache( $attachment_id );
+		\wpSPIO()->filesystem()->flushImageCache();
+		$imageModel  = $this->freshImageModel( $attachment_id );
+		$backupModel = BackupController::getBackupController()->getModel( $imageModel );
+		$this->assertTrue( $backupModel->hasBackup( $imageModel, true ), 'The backup must be found after the rename.' );
+		$this->assertSame( $new_base . '.jpg', $backupModel->getBackupFile( $imageModel )->getFileName() );
 	}
 }

@@ -182,6 +182,9 @@ class Updater
      * @return bool True on success, false when the post does not exist or
      *              wp_update_post() returns a WP_Error.
      *
+     * @todo With `bypass_kses`, an exception thrown by a hook during
+     *       wp_update_post() skips kses_init(), so the rest of the request
+     *       runs without the kses filters. Restore them in a `finally` block.
      */
     public function updatePost($post_id, $content, $args = ['bypass_kses' => false])
     {

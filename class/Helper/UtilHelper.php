@@ -209,6 +209,47 @@ class UtilHelper
     return $new_path;
   }
 
+  /**
+   * Replaces the base name at the start of a file name and keeps the rest.
+   *
+   * Every file of an image (main, -scaled, thumbnails, webp / avif) starts with
+   * the same base name. Only that leading part is replaced: the base name can
+   * occur again in the size suffix or in the extension ("jpg.jpg",
+   * "1-150x150.jpg"), and replacing it there would let a rename choose the
+   * extension of the file.
+   *
+   * @param string|null $fileName File name without a directory.
+   * @param string|null $oldBase  Base name to replace (no extension).
+   * @param string      $newBase  New base name (no extension).
+   * @return string The new file name; unchanged when it does not start with $oldBase.
+   */
+  public static function replaceFileBase($fileName, $oldBase, $newBase)
+  {
+    $fileName = (string) $fileName;
+    $oldBase = (string) $oldBase;
+
+    if ('' === $oldBase || 0 !== strpos($fileName, $oldBase)) {
+      return $fileName;
+    }
+
+    return $newBase . substr($fileName, strlen($oldBase));
+  }
+
+  /**
+   * Whether two file names or paths have the same extension (case-insensitive).
+   *
+   * Works on the strings only, so it also holds for files that do not exist
+   * (yet) or are remote.
+   *
+   * @param string $source File name or path.
+   * @param string $target File name or path.
+   * @return bool
+   */
+  public static function hasSameExtension($source, $target)
+  {
+    return strtolower(pathinfo((string) $source, PATHINFO_EXTENSION)) === strtolower(pathinfo((string) $target, PATHINFO_EXTENSION));
+  }
+
   /** Usage: Plug this into array_filter method. 
    * 
    * @return bool 

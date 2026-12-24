@@ -16,6 +16,7 @@ use ShortPixel\Controller\Queue\Queue;
 use ShortPixel\Controller\Queue\QueueItems as QueueItems;
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\External\Offload\Offloader;
+use ShortPixel\Helper\UtilHelper;
 use ShortPixel\Model\AiDataModel;
 use ShortPixel\Model\Queue\QueueItemResult;
 use ShortPixel\Replacer\Replacer2;
@@ -902,11 +903,7 @@ class OptimizeAiController extends OptimizerBase
         $base_url = (string) parse_url((string) $url, PHP_URL_PATH);
         $base_url = trailingslashit(dirname($base_url));
 
-        $target_filename = str_replace(
-            $base_filename,
-            $newFileBase,
-            basename($source_url)
-        );
+        $target_filename = UtilHelper::replaceFileBase(basename($source_url), $base_filename, $newFileBase);
         $target_url = str_replace(basename($source_url), $target_filename, $source_url);
 
         $searchArray = $replaceArray = $sourceFiles = $targetFiles = [];
@@ -916,8 +913,7 @@ class OptimizeAiController extends OptimizerBase
 
             $sourceFiles[$key] = $thumbObj;
 
-            // The Str replace leaves the extension intact here.
-            $filename = str_replace($base_filename, $newFileBase, $thumbObj->getFileName());
+            $filename = UtilHelper::replaceFileBase($thumbObj->getFileName(), $base_filename, $newFileBase);
             $replaceArray[$key] = $base_url . $filename;
             $targetFiles[$key] = $thumbObj->getFileDir() . $filename;
         }
@@ -927,7 +923,7 @@ class OptimizeAiController extends OptimizerBase
                 $searchArray['webp_' . $key] = $base_url . $fileObj->getFileName();
                 $sourceFiles['webp_' . $key] = $fileObj;
 
-                $webp_filename = str_replace($base_filename, $newFileBase, $fileObj->getFileName());
+                $webp_filename = UtilHelper::replaceFileBase($fileObj->getFileName(), $base_filename, $newFileBase);
                 $replaceArray['webp_' . $key] = $base_url . $webp_filename;
 
                 $targetFiles['webp_' . $key] =  $fileObj->getFileDir() . $webp_filename;
@@ -945,7 +941,7 @@ class OptimizeAiController extends OptimizerBase
                 $searchArray['avif_' . $key] = $base_url . $fileObj->getFileName();
                 $sourceFiles['avif_' . $key] = $fileObj;
 
-                $avif_filename = str_replace($base_filename, $newFileBase, $fileObj->getFileName());
+                $avif_filename = UtilHelper::replaceFileBase($fileObj->getFileName(), $base_filename, $newFileBase);
                 $replaceArray['avif_' . $key] = $base_url . $avif_filename;
                 $targetFiles['avif_' . $key] =  $fileObj->getFileDir() . $avif_filename;
 
@@ -958,6 +954,12 @@ class OptimizeAiController extends OptimizerBase
 
         $targetFileObjs = []; // if we have to check them all anyhow, store it for moving / deleting. 
         foreach ($targetFiles as $key => $target_path) {
+            // A rename may never change the extension. Checked for every file before anything is copied, locally or remote.
+            if (false === UtilHelper::hasSameExtension($sourceFiles[$key]->getFileName(), $target_path)) {
+                Log::addWarn('Replace files would change the file extension and didnt run', $target_path);
+                return false;
+            }
+
             $targetFileObj = $fs->getFile($target_path);
             if ($targetFileObj->exists()) {
                 Log::addWarn('Replace files found filename conflict and didnt run', $targetFileObj->getFullPath());
@@ -1310,8 +1312,8 @@ class OptimizeAiController extends OptimizerBase
     /**
      * Replace a filename base in a path or basename.
      *
-     * Only the basename is rewritten, so a directory segment that contains
-     * the old base is left alone. WPML siblings receive the item's new values
+     * Only the start of the basename is rewritten, so a directory segment, size
+     * suffix or extension that contains the old base is left alone. WPML siblings receive the item's new values
      * directly (see replaceMetaData()), so no path is renamed twice even
      * though WPML core syncs the original's new _wp_attached_file to its
      * translations as soon as it is written.
@@ -1324,11 +1326,7 @@ class OptimizeAiController extends OptimizerBase
     protected function replaceFileBaseInPath($filename, $old_file, $new_file)
     {
         $basename = basename($filename);
-        $name = pathinfo($basename, PATHINFO_FILENAME);
-        $new_name_pattern = '/^' . preg_quote($new_file, '/') . '(?:-scaled)?(?:-\\d+x\\d+)?$/';
-
-
-        $renamed = str_replace($old_file, $new_file, $basename);
+        $renamed = UtilHelper::replaceFileBase($basename, $old_file, $new_file);
         if ($basename !== $filename) {
             return trailingslashit(pathinfo($filename, PATHINFO_DIRNAME)) . $renamed;
         }

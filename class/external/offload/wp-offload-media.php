@@ -2,6 +2,7 @@
 
 namespace ShortPixel\External\Offload;
 
+use ShortPixel\Helper\UtilHelper as UtilHelper;
 use ShortPixel\Model\File\FileModel as FileModel;
 
 if (! defined('ABSPATH')) {
@@ -539,7 +540,11 @@ class wpOffload
 				continue;
 			}
 
-			$targetFilename = str_replace($fileBaseName, $newFileBase, $sourceFilename);
+			$targetFilename = UtilHelper::replaceFileBase($sourceFilename, $fileBaseName, $newFileBase);
+			if (false === UtilHelper::hasSameExtension($sourceFilename, $targetFilename)) {
+				Log::addWarn('Remote file rename would change the file extension, not renaming', $targetFilename);
+				return false;
+			}
 			$renames[basename($sourceFilename)] = $targetFilename;
 		}
 
@@ -564,14 +569,7 @@ class wpOffload
 
 			$filebase = trailingslashit(pathinfo($oldKey, PATHINFO_DIRNAME));
 
-			//$base_filename = basename($oldKey);
-			$target_filename = str_replace(
-				$fileBaseName,
-				$newFileBase,
-				basename($oldKey)
-			);
-
-			$newKey = $filebase . str_replace(basename($oldKey), $target_filename, basename($oldKey));
+			$newKey = $filebase . UtilHelper::replaceFileBase(basename($oldKey), $fileBaseName, $newFileBase);
 
 			if ($oldKey !== $newKey) {
 				$keyRenames[] = [$oldKey, $newKey, $objectKey];

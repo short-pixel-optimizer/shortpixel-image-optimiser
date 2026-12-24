@@ -8,6 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\Helper\DownloadHelper;
+use ShortPixel\Helper\UtilHelper;
 use ShortPixel\Model\File\FileModel;
 use ShortPixel\Model\Image\ImageModel;
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
@@ -253,7 +254,7 @@ abstract class BackupModel
      *
      *   1. `replacementImageBase` set on convertMeta (conversion in progress):
      *      - main file → `<replaceBase>.<extension>`
-     *      - thumbnail → `str_replace(<mainFileBase>, <replaceBase>, <sourceFileName>)`
+     *      - thumbnail → `<sourceFileName>` with its leading `<mainFileBase>` replaced by `<replaceBase>`
      *   2. Only `fileFormat` set on convertMeta (post-conversion, no rename):
      *      - `<sourceFileBase>.<extension>` — swap the source's own extension for the original one
      *   3. Neither set (normal, non-converted flow):
@@ -310,7 +311,7 @@ abstract class BackupModel
                     }
                     else
                     {
-                        $backupFileName = str_replace($mainFileBase, $replaceBase, $sourceFile->getFileName());
+                        $backupFileName = UtilHelper::replaceFileBase($sourceFile->getFileName(), $mainFileBase, $replaceBase);
                     }
                 }
                 elseif (false === is_null($extension) && strlen($extension) > 0)
