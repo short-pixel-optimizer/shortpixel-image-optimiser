@@ -1763,6 +1763,52 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
+	 * Pins a known defect: writing an AI alt into a post can add an
+	 * attribute to the image tag that the author did not write, and saves
+	 * it. handleReplace() replaces the tag with one rebuilt from the parsed
+	 * attributes (FrontImage::buildImage()), and the parser (libxml2 before
+	 * 2.14) reads an attribute name of more than 100 characters as two
+	 * attributes. The save skips kses, so nothing filters the new attribute.
+	 * Here the remainder of the long name is `title`; the author of the tag
+	 * chooses it.
+	 *
+	 * @todo In OptimizeAiController::handleReplace(): change only the alt
+	 *       (and caption) in the original tag, for instance with
+	 *       WP_HTML_Tag_Processor, instead of saving a rebuilt tag.
+	 * When fixed, this test fails; flip it: the saved tag has the AI alt,
+	 * still carries the long attribute with its value, and has no `title`.
+	 */
+	public function test_ai_alt_replace_saves_an_attribute_the_tag_did_not_have_pinned_for_deferred_fix() {
+		if ( LIBXML_VERSION >= 21400 ) {
+			$this->markTestSkipped( 'libxml2 2.14 and later read a long attribute name in one piece.' );
+		}
+
+		\wpSPIO()->settings()->ai_gen_caption     = 0;
+		\wpSPIO()->settings()->ai_content_replace = 'missing';
+
+		$id      = $this->freshAttachment();
+		$long    = 'data-' . str_repeat( 'a', 95 ) . 'title';
+		$content = '<p>Intro</p><img src="' . esc_url( wp_get_attachment_url( $id ) ) . '" ' . $long . '="hello" alt="" /><p>Outro</p>';
+		// SENTINEL (inside the helper): the post is stored exactly as written.
+		$post_id = $this->createPostWithExactContent( $content );
+		$this->assertDoesNotMatchRegularExpression( '/\stitle=/', $content, 'Sentinel: the stored tag has no title attribute.' );
+
+		$this->enqueueAi( $id );
+		$this->runQueueUntilEmpty();
+		clean_post_cache( $post_id );
+		$after = get_post( $post_id )->post_content;
+
+		// SENTINELS: the run saved this post, and left the text around the image alone.
+		$this->assertStringContainsString( 'alt="A mock ai alt text."', $after, 'Sentinel: the AI alt was written into the post.' );
+		$this->assertStringContainsString( '<p>Intro</p>', $after );
+		$this->assertStringContainsString( '<p>Outro</p>', $after );
+
+		// THE PIN: the saved tag has a title attribute, and the long attribute lost its value.
+		$this->assertMatchesRegularExpression( '/\stitle="hello"/', $after, 'Pinned: fixed? The saved tag has no attribute the author did not write — flip this pin.' );
+		$this->assertStringNotContainsString( $long . '="hello"', $after, 'Pinned: fixed? The long attribute keeps its name and value — flip this pin.' );
+	}
+
+	/**
 	 * The same run started by an administrator (who has `unfiltered_html`)
 	 * changes the alt and nothing else: iframe, form and srcset stay. Shows
 	 * that the result does not depend on the user the run happens to have.

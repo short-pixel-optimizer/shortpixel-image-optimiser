@@ -475,6 +475,46 @@ class FrontImageTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'caption=', $out, 'caption is not an HTML attribute — must not appear in <img>' );
 	}
 
+	/**
+	 * Pins a known defect: a rebuilt tag can carry an attribute the original
+	 * tag does not have. The tag is parsed with DOMDocument, and libxml2
+	 * before 2.14 ends an attribute name at 100 characters and reads the
+	 * rest as a second attribute. buildImage() writes back every name the
+	 * parser returned, so one long `data-…` attribute comes out as two: the
+	 * first 100 characters as a bare attribute, and the remainder as an
+	 * attribute of its own with the value. Here the remainder is `title`;
+	 * the author of the tag chooses it.
+	 *
+	 * @todo In FrontImage::buildImage(): write only attribute names that
+	 *       are in the original tag in exactly that form. Better, for the
+	 *       callers that only change alt or class: change that value in the
+	 *       original tag (WP_HTML_Tag_Processor) and do not rebuild the tag.
+	 * When fixed, this test fails; flip it: the rebuilt tag has no `title`
+	 * attribute and still carries the long attribute with its value.
+	 */
+	public function test_buildImage_splits_a_long_attribute_name_into_a_new_attribute_pinned_for_deferred_fix() {
+		if ( LIBXML_VERSION >= 21400 ) {
+			$this->markTestSkipped( 'libxml2 2.14 and later read a long attribute name in one piece.' );
+		}
+
+		$long = 'data-' . str_repeat( 'a', 95 ) . 'title';
+		$raw  = '<img src="' . $this->sampleUrl() . '" ' . $long . '="hello" alt="ok" />';
+
+		// SENTINELS: the original tag has one long attribute and no title attribute.
+		$this->assertSame( 105, strlen( $long ), 'Sentinel: the attribute name is 105 characters long.' );
+		$this->assertDoesNotMatchRegularExpression( '/\stitle=/', $raw, 'Sentinel: the original tag has no title attribute.' );
+
+		$fi  = new FrontImage( $raw );
+		$out = $fi->buildImage();
+
+		// SENTINEL: the tag was rebuilt with its ordinary attributes.
+		$this->assertStringContainsString( 'alt="ok"', $out, 'Sentinel: the rebuilt tag carries the alt.' );
+
+		// THE PIN: the remainder of the name became an attribute of its own.
+		$this->assertMatchesRegularExpression( '/\stitle="hello"/', $out, 'Pinned: fixed? The rebuilt tag has no attribute the original lacks — flip this pin.' );
+		$this->assertStringNotContainsString( $long . '="hello"', $out, 'Pinned: fixed? The long attribute keeps its name and value — flip this pin.' );
+	}
+
 	/*
 	 * buildSource — emits a <source> element with the chosen prefix
 	 */

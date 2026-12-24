@@ -537,6 +537,66 @@ class FrontendRewriteSafetyTest extends SPIO_IntegrationTestCase {
 		}
 	}
 
+	/** The attributes of the first <img> in a fragment, as a parser reads them: name => value. */
+	private function imgAttributes( string $html ): array {
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$dom->loadHTML( '<html><body>' . $html . '</body></html>' );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+
+		$img = $dom->getElementsByTagName( 'img' )->item( 0 );
+		$this->assertNotNull( $img, 'The fragment holds an <img>.' );
+
+		$attributes = array();
+		foreach ( $img->attributes as $attribute ) {
+			$attributes[ $attribute->nodeName ] = $attribute->nodeValue;
+		}
+		return $attributes;
+	}
+
+	/**
+	 * Pins a known defect: CDN delivery can change another attribute than
+	 * the one the image address was read from. The address is read from the
+	 * parsed tag, where entities are decoded, and then searched in the whole
+	 * raw tag, where they are not. A src that starts with an encoded quote
+	 * (`&quot;/pic.jpg`) decodes to `"/pic.jpg`, and the only place the raw
+	 * tag holds that text is the opening quote of the alt followed by the
+	 * same path. The CDN address is written over it without a quote, so the
+	 * alt ends at its first space and the rest of the text becomes
+	 * attributes. The author of the tag chooses their names.
+	 *
+	 * @todo In CDNController (extractImageMatches() / pregReplaceByString()):
+	 *       replace only the value of the attribute the address was read
+	 *       from, escaped, instead of searching the whole tag; skip an
+	 *       address that holds a quote, `<`, `>` or whitespace after decoding.
+	 * When fixed, this test fails; flip it: the tag comes out with the alt
+	 * text unchanged and with no attribute the stored tag does not have.
+	 */
+	public function test_cdn_delivery_changes_another_attribute_than_the_one_the_address_came_from_pinned_for_deferred_fix() {
+		$alt     = '/pic.jpg is a holiday picture';
+		$control = '<p><img src="/pic.jpg" alt="A holiday picture" class="wide"></p>';
+		$html    = '<p><img src="&quot;/pic.jpg" alt="' . $alt . '" class="wide"></p>';
+
+		// SENTINELS: the stored tag has three attributes, and a plain tag keeps its alt.
+		$this->assertSame( array( 'src', 'alt', 'class' ), array_keys( $this->imgAttributes( $html ) ), 'Sentinel: the stored tag has src, alt and class.' );
+		$this->assertSame( $alt, $this->imgAttributes( $html )['alt'], 'Sentinel: the stored alt is the whole text.' );
+		$controlOut = $this->cdnRewrite( $control );
+		$this->assertStringContainsString( 'cdn.example.com/spio/', $controlOut, 'Sentinel: CDN delivery rewrites a plain image address.' );
+		$this->assertSame( 'A holiday picture', $this->imgAttributes( $controlOut )['alt'], 'Sentinel: the alt of a plain tag is not touched.' );
+
+		$output = $this->cdnRewrite( $html );
+		$after  = $this->imgAttributes( $output );
+
+		// SENTINEL: the src attribute itself was not rewritten.
+		$this->assertStringContainsString( 'src="&quot;/pic.jpg"', $output, 'Sentinel: the src is still as stored.' );
+
+		// THE PIN: the alt lost its opening quote, and words of its text are attributes now.
+		$this->assertStringNotContainsString( 'alt="' . $alt . '"', $output, 'Pinned: fixed? The alt attribute is unchanged — flip this pin.' );
+		$this->assertNotSame( $alt, $after['alt'] ?? null, 'Pinned: fixed? A parser reads the whole alt text again — flip this pin.' );
+		$this->assertArrayHasKey( 'holiday', $after, 'Pinned: fixed? No word of the alt text is an attribute — flip this pin.' );
+	}
+
 	/**
 	 * The byte-level rule behind the test above: whatever the markup, the
 	 * inline-style step leaves every character that steers an HTML parser
