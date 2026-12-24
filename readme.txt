@@ -4,7 +4,7 @@ Tags: convert webp, optimize images, image optimization, resize, compress images
 Requires at least: 5.9.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 6.6.3
+Stable tag: 6.6.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -458,6 +458,45 @@ Disable the feedback survey when the plugin is deactivated:
 14. Check other optimized images' status - themes or other plugins' images. (Media>Other Media)
 
 == Changelog ==
+= 6.6.4 =
+
+🎄 The Christmas Security Release
+
+Release Date: December 24, 2026
+
+⚙️ Improvements
+
+* Block Editor Uploads on WordPress 7.1+: When the thumbnails of an upload are created in the browser, the image is now optimized after the upload is complete, so the main image, the original and every thumbnail are optimized once and stored on the right file. The AI SEO data on upload follows the same rule.
+* WordPress VIP and Local Stream Wrappers: Upload folders that work through a local stream wrapper (such as `vip://` on WordPress VIP) are now handled as regular folders. Developers can list remote wrappers with the new `shortpixel/filesystem/remote_stream_schemes` filter.
+* Own Permission for Change Filename: Renaming an image by hand now has its own permission, `image_rename`, which can be restricted through the `shortpixel/init/permissions` filter (for example to editors and up). Users without it no longer see the File Name field.
+* Multisite Bulk Options: When the network settings are applied to all sites, the options they dictate are shown locked on the Bulk Processing screen of a sub-site, with a short explanation, and are no longer changed by a bulk run.
+* Debug Log: The log is now kept in its own protected folder inside the backup folder, its location is shown in the debug settings, and the API key is no longer written into it.
+* Lighter Front End: The admin notices are now loaded on admin pages only.
+* Under the Hood: The plugin code now uses strict type checking.
+
+🔒 Security
+
+* Change Filename Extension: A rename can no longer change the extension of a file, preventing a potential Remote Code Execution, safely disclosed by the PatchStack team. The same rule now applies to thumbnails, WebP/AVIF versions, backups and files stored with WP Offload Media.
+* XSS Fix: The order and search parameters of the Custom Media screens are now validated and escaped, preventing a potential reflected cross-site scripting issue, also disclosed safely by the PatchStack team.
+* CDN Delivery: Only the attributes that hold an image address are rewritten, and an address containing quotes or angle brackets is skipped, so the surrounding image tag can no longer be altered, again, thanks to the PatchStack team!
+* AI Alt Text in Content: When an AI alt text is written into your posts, only the alt attribute of the image is changed and the rest of the tag is kept exactly as it was stored.
+* Log File Access: The debug log is now protected against being read by requesting its address directly.
+* Output Escaping: Further hardened the escaping of texts and values on the settings screens, the bulk screens and in the admin notices.
+
+🛠️ Fixes
+
+* Regenerated Thumbnails: When another plugin regenerates some of the thumbnails of an optimized image (WooCommerce, Regenerate Thumbnails and others), the files that were already optimized are no longer sent again, which could use credits twice.
+* Thumbnails-Only Processing: An optimized main image is no longer requested again when only its thumbnails need processing.
+* Styling Lost After AI Alt Text: Writing the AI alt text into a post no longer removes inline styling or other markup that was already in the content.
+* Front-End Delivery and the REST API: The WebP/AVIF and CDN delivery is no longer applied to REST API responses.
+* CDN and Escaped Markup: Image tags printed as escaped markup inside a script (as some sliders and galleries do) no longer come out broken.
+* Long Attribute Names: Image tags with very long attribute names are kept intact by the <PICTURE> tag delivery.
+* Remove Backups Tool: The tool now works when the uploads folder is a symbolic link, refuses folders that lead outside the uploads folder, and reports when some backups could not be deleted.
+* PHP Warnings: Fixed a warning for a malformed search parameter on the Custom Media Folders tab, and a deprecation notice on PHP 8.2+ caused by a stored notice of an old plugin version.
+* Other Fixes: Several smaller fixes for the notices, the bottom banner of the settings and the handling of image URLs in the database.
+
+Update now for safer renaming and reliable uploads in the block editor! 🚀
+
 = 6.6.3 =
 
 🗂️ The Custom Media & Compatibility Update
