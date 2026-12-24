@@ -212,3 +212,38 @@ to GitHub issues; only then may a public issue reference be used.
 - A fixed bug needs no mention at all. Keep only the reason the code is the way
   it is, in the present tense (e.g. "the guard runs on the sanitised value so
   that…"), never the history ("fixed in abc1234", "used to…").
+
+## Plugin changelog (readme.txt word limit)
+
+The `== Changelog ==` section of `readme.txt` must stay under **5,000 words**.
+Older entries live in `changelog.txt`, which has the same format, newest
+version first; `readme.txt` ends its changelog with the `= EARLIER VERSIONS =`
+pointer to that file.
+
+Every time a changelog entry is requested, count the section **before and
+after** adding the new entry and report both numbers in the hand-off:
+
+```bash
+awk '/^== Changelog ==/{f=1;next} /^== /{f=0} f' readme.txt | wc -w
+```
+
+- **Under 4,500 words:** say so, nothing else to do.
+- **4,500 or more (near the limit), or over 5,000:** signal it clearly and
+  suggest which entries to move from `readme.txt` to `changelog.txt`, with the
+  word count of each and the total after the move. Suggest the **oldest
+  versions first**, in whole minor series where possible (all of `6.2.x`
+  before any `6.3.x`), and enough of them to leave room for the next release
+  (aim for 4,000 words or fewer after the move).
+- A moved entry is cut from the end of the `readme.txt` changelog, just above
+  `= EARLIER VERSIONS =`, and pasted unchanged at the **top** of
+  `changelog.txt`, keeping the newest-first order. Nothing is reworded or
+  dropped.
+- Suggest the move, do not make it unasked: the maintainer decides what
+  leaves `readme.txt`.
+
+Per-version word counts, for the suggestion:
+
+```bash
+awk '/^== Changelog ==/{f=1;next} /^== /{f=0} f' readme.txt \
+  | awk '/^= [0-9]/{if(v!="")print v,w; v=$2; w=0} {w+=NF} END{print v,w}'
+```
