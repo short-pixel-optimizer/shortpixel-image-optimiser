@@ -440,6 +440,11 @@ class ShortPixelPlugin {
 
 		add_filter('rest_post_dispatch', [$admin, 'checkRestMedia'],10, 3);
 
+		// Uploads with sizes created in the browser: the upload hooks below wait for the finalize request.
+		add_action('rest_after_insert_attachment', [$admin, 'markBrowserUpload'], 10, 3);
+		add_filter('rest_request_before_callbacks', [$admin, 'markBrowserFinalize'], 10, 3);
+		add_filter('rest_request_after_callbacks', [$admin, 'clearBrowserUploadMarks'], 10, 3);
+
 		/** When automagically process images when uploaded is on */
 		if ( $this->env()->is_autoprocess ) {
 			// compat filter to shortcircuit this in cases.  (see external - visualcomposer)

@@ -6,14 +6,14 @@
  * image sizes in the browser. The upload then takes several requests:
  *
  *   1. POST /wp/v2/media with generate_sub_sizes=false stores the uploaded
- *      file only. `wp_generate_attachment_metadata` runs with no sizes, and
- *      SPIO's upload hook queues the image.
+ *      file only. `wp_generate_attachment_metadata` runs with no sizes;
+ *      SPIO's upload hooks skip the image.
  *   2. POST /wp/v2/media/<id>/sideload, once per file: the sizes and, for a
  *      big image, the `-scaled` file. The files are on disk, WordPress does
  *      not list them yet. The `-scaled` file becomes the attached file.
  *   3. POST /wp/v2/media/<id>/finalize writes the size list and
  *      `original_image`. `wp_generate_attachment_metadata` runs again, BEFORE
- *      the new metadata is saved.
+ *      the new metadata is saved. SPIO's upload hooks queue the image here.
  *
  * The tests replay these requests against the real REST routes; the files of
  * the "browser" are made with the WordPress image editor. A test is one PHP
@@ -362,31 +362,23 @@ class ClientSideUploadTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( $sentBefore, $this->requestsNaming( $unlistedFile ), 'The size file is not sent again.' );
 	}
 
-	// -------------------------------------------------------------------
-	// Pinned defects
-	// -------------------------------------------------------------------
-
 	/**
-	 * DEFECT: the image queued by the upload request overwrites the scaled
-	 * file with the uploaded image.
+	 * The upload request does not queue the image, the finalize request does.
+	 * The scaled file keeps its dimensions, and the scaled file, the original
+	 * and the sizes are sent equally often.
 	 *
-	 * The upload request queues the image with the address of the uploaded
-	 * file. When the queue runs after the upload is complete, the scaled file
-	 * is the main image, and the optimized upload is saved over it: the
-	 * scaled file then holds the full-size image, while WordPress lists the
-	 * scaled dimensions. The scaled file itself is never sent, and the upload
-	 * is sent once more as the original.
-	 *
-	 * Fixed when the scaled file keeps its dimensions and is sent for
-	 * optimization. Then turn this into a regular test.
+	 * An image queued with the address of the upload would be saved over the
+	 * scaled file.
 	 */
-	public function test_image_queued_by_the_upload_request_overwrites_the_scaled_file_pinned_for_deferred_fix() {
+	public function test_image_is_queued_at_finalize_and_the_scaled_file_keeps_its_dimensions() {
 		$id = $this->uploadWithoutSizes();
-		$this->assertTrue( $this->queueHasWork(), 'Sentinel: the upload request queued the image.' );
+		$this->assertFalse( $this->queueHasWork(), 'The upload request does not queue the image.' );
 
 		$subSizes   = $this->sideloadSizes( $id );
 		$subSizes[] = $this->sideloadScaled( $id );
+		$this->assertFalse( $this->queueHasWork(), 'The sideload requests do not queue the image.' );
 		$this->finalizeUpload( $id, $subSizes );
+		$this->assertTrue( $this->queueHasWork(), 'The finalize request queues the image.' );
 
 		$scaledPath = get_attached_file( $id );
 		$scaledSize = getimagesize( $scaledPath );
@@ -397,42 +389,29 @@ class ClientSideUploadTest extends SPIO_IntegrationTestCase {
 		$meta = wp_get_attachment_metadata( $id );
 		$this->assertSame( 2560, (int) $meta['width'], 'Sentinel: WordPress lists the main image as 2560 pixels wide.' );
 
-		// PINNED: the scaled file holds the full-size upload now.
 		clearstatcache();
 		$scaledSize = getimagesize( $scaledPath );
-		$this->assertSame( 2700, $scaledSize[0], 'PINNED: the scaled file has the width of the upload.' );
+		$this->assertSame( 2560, $scaledSize[0], 'The scaled file keeps its width.' );
 
-		// PINNED: the scaled file was never sent; the upload was sent more often than a size.
-		$this->assertSame( 0, $this->requestsNaming( $this->base . '-scaled.png' ), 'PINNED: the scaled main file was never sent.' );
 		$sizeSent = $this->requestsNaming( $this->base . '-300x300.png' );
 		$this->assertGreaterThan( 0, $sizeSent, 'Sentinel: the sizes were sent.' );
-		$this->assertGreaterThan( $sizeSent, $this->requestsNaming( $this->base . '.png' ), 'PINNED: the upload was sent more often than a size.' );
+		$this->assertSame( $sizeSent, $this->requestsNaming( $this->base . '-scaled.png' ), 'The scaled main file was sent as often as a size.' );
+		$this->assertSame( $sizeSent, $this->requestsNaming( $this->base . '.png' ), 'The upload was sent as often as a size.' );
 	}
 
 	/**
-	 * DEFECT: when the queue optimizes the upload before the browser has sent
-	 * the scaled file, the optimized state ends up on the wrong file.
-	 *
-	 * The upload is optimized as the main image. The scaled file then becomes
-	 * the main image and the upload becomes the original. The record of the
-	 * main image stays as it is, so the scaled file counts as optimized
-	 * although it was never sent, and the original gets a new, unoptimized
-	 * record. The next run sends the original a second time: a second lossy
-	 * pass on the same file, billed twice.
-	 *
-	 * Fixed when the scaled file is sent for optimization and the original is
-	 * not sent again. Then turn this into a regular test.
+	 * A queue run between the upload and the scaled file sends nothing. After
+	 * the finalize request the scaled file and the original are both sent and
+	 * optimized, and a next run does not send the original again.
 	 */
-	public function test_upload_optimized_before_the_scaled_file_arrives_sends_the_original_twice_pinned_for_deferred_fix() {
+	public function test_queue_run_before_the_scaled_file_arrives_does_not_send_the_original_twice() {
 		$id = $this->uploadWithoutSizes();
-		$this->assertTrue( $this->queueHasWork(), 'Sentinel: the upload request queued the image.' );
 		$this->runQueueInSeparateRequests();
 
-		$original   = $this->base . '.png';
-		$scaled     = $this->base . '-scaled.png';
-		$sentBefore = $this->requestsNaming( $original );
-		$this->assertGreaterThan( 0, $sentBefore, 'Sentinel: the upload was sent for optimization.' );
-		$this->assertTrue( $this->freshImageModel( $id )->isOptimized(), 'Sentinel: the upload is optimized before the other files arrive.' );
+		$original = $this->base . '.png';
+		$scaled   = $this->base . '-scaled.png';
+		$this->assertSame( 0, $this->requestsNaming( $original ), 'The upload is not sent before the other files arrive.' );
+		$this->assertFalse( $this->freshImageModel( $id )->isOptimized(), 'The upload is not optimized before the other files arrive.' );
 
 		$subSizes   = $this->sideloadSizes( $id );
 		$subSizes[] = $this->sideloadScaled( $id );
@@ -443,35 +422,23 @@ class ClientSideUploadTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( $scaled, $image->getFileName(), 'Sentinel: the scaled file is the main image.' );
 		$this->assertTrue( $image->isScaled(), 'Sentinel: the image has an original.' );
 
-		// PINNED: the scaled file counts as optimized, but was never sent.
-		$this->assertTrue( $image->isOptimized(), 'PINNED: the scaled main file counts as optimized.' );
-		$this->assertSame( 0, $this->requestsNaming( $scaled ), 'PINNED: the scaled main file was never sent.' );
+		$this->assertTrue( $image->isOptimized(), 'The scaled main file is optimized.' );
+		$this->assertGreaterThan( 0, $this->requestsNaming( $scaled ), 'The scaled main file was sent.' );
+		$this->assertTrue( $image->getOriginalFile()->isOptimized(), 'The original is optimized.' );
 
-		// PINNED: the original, which was optimized, counts as not optimized.
-		$this->assertFalse( $image->getOriginalFile()->isOptimized(), 'PINNED: the optimized original counts as not optimized.' );
-
-		// PINNED: the next run sends the original a second time, and still not the scaled file.
+		$sentBefore = $this->requestsNaming( $original );
+		$this->assertGreaterThan( 0, $sentBefore, 'Sentinel: the original was sent.' );
 		$this->newRequest();
 		$this->optimizeAttachment( $id );
-		$this->assertGreaterThan( $sentBefore, $this->requestsNaming( $original ), 'PINNED: the original is sent a second time.' );
-		$this->assertSame( 0, $this->requestsNaming( $scaled ), 'PINNED: the scaled main file is still not sent.' );
+		$this->assertSame( $sentBefore, $this->requestsNaming( $original ), 'The original is not sent a second time.' );
 	}
 
 	/**
-	 * DEFECT: when the upload was optimized before the finalize request, the
-	 * sizes are not queued for optimization.
-	 *
-	 * The finalize request runs `wp_generate_attachment_metadata` before it
-	 * saves the size list. The upload hook loads the image from the database,
-	 * finds an optimized main image without sizes and queues nothing. The
-	 * sizes stay unoptimized until a bulk run picks the image up.
-	 *
-	 * Fixed when the image is in the queue after the finalize request and the
-	 * sizes are sent. Then turn this into a regular test.
+	 * The finalize request queues the image with its sizes, also when the
+	 * queue ran between the upload and the finalize request.
 	 */
-	public function test_finalize_does_not_queue_the_sizes_of_an_optimized_upload_pinned_for_deferred_fix() {
+	public function test_finalize_queues_the_sizes_after_an_earlier_queue_run() {
 		$id = $this->uploadWithoutSizes();
-		$this->assertTrue( $this->queueHasWork(), 'Sentinel: the upload request queued the image.' );
 		$this->runQueueInSeparateRequests();
 		$this->assertFalse( $this->queueHasWork(), 'Sentinel: the queue is empty before the other files arrive.' );
 
@@ -479,17 +446,91 @@ class ClientSideUploadTest extends SPIO_IntegrationTestCase {
 		$subSizes[] = $this->sideloadScaled( $id );
 		$this->finalizeUpload( $id, $subSizes );
 
-		// PINNED: nothing is queued, although WordPress now lists sizes that are not optimized.
-		$this->assertFalse( $this->queueHasWork(), 'PINNED: the finalize request queues nothing.' );
+		$this->assertTrue( $this->queueHasWork(), 'The finalize request queues the image.' );
 
 		$this->runQueueInSeparateRequests();
-		$this->assertSame( 0, $this->requestsNaming( $this->base . '-300x300.png' ), 'PINNED: the sizes are not sent.' );
+		$this->assertGreaterThan( 0, $this->requestsNaming( $this->base . '-300x300.png' ), 'The sizes are sent.' );
 
-		// SENTINEL: the sizes are there and wait for optimization.
 		$image = $this->freshImageModel( $id );
-		$this->assertTrue( $image->isProcessable(), 'Sentinel: the image has files left to optimize.' );
+		$this->assertFalse( $image->isProcessable(), 'Nothing is left to optimize.' );
 		$rows = $this->rows( $id );
 		$this->assertArrayHasKey( '1:medium', $rows, 'Sentinel: the medium size has its record.' );
-		$this->assertSame( '0', (string) $rows['1:medium']->status, 'PINNED: the medium size is not optimized.' );
+		$this->assertSame( '2', (string) $rows['1:medium']->status, 'The medium size is optimized.' );
+	}
+
+	/**
+	 * Sizes that WordPress lists are optimized after finalize when unlisted
+	 * thumbnails are off. The finalize request queues the image before the
+	 * size list is saved, so the sizes follow in a later round of the queue.
+	 */
+	public function test_sizes_are_optimized_after_finalize_without_optimize_unlisted() {
+		\wpSPIO()->settings()->optimizeUnlisted = 0;
+
+		$id         = $this->uploadWithoutSizes();
+		$subSizes   = $this->sideloadSizes( $id );
+		$subSizes[] = $this->sideloadScaled( $id );
+		$this->finalizeUpload( $id, $subSizes );
+		$this->runQueueInSeparateRequests();
+
+		$this->assertFalse( $this->freshImageModel( $id )->isProcessable(), 'Nothing is left to optimize.' );
+		$rows = $this->rows( $id );
+		foreach ( array_keys( $this->listedFiles( $id ) ) as $name ) {
+			$this->assertArrayHasKey( '1:' . $name, $rows, "The size '$name' has its record." );
+			$this->assertSame( '2', (string) $rows[ '1:' . $name ]->status, "The size '$name' is optimized." );
+		}
+	}
+
+	/** The upload request does not convert a PNG: the browser still sends PNG sizes for it. */
+	public function test_upload_request_does_not_convert_a_png() {
+		\wpSPIO()->settings()->png2jpg = 1;
+
+		$id = $this->uploadWithoutSizes();
+
+		$this->assertSame( $this->base . '.png', basename( get_attached_file( $id ) ), 'The upload is still a PNG.' );
+		$this->assertFalse( $this->queueHasWork(), 'The upload request does not queue the image.' );
+	}
+
+	/** An upload through the same route with sizes made on the server gets no finalize request and is queued directly. */
+	public function test_upload_with_server_side_sizes_is_queued_by_the_upload_request() {
+		$source = $this->fixturePath( 'fixture-small.png' );
+		$data   = $this->restRequest( '/wp/v2/media', array( 'generate_sub_sizes' => true ), $source );
+
+		$this->uploadedAttachments[] = (int) $data['id'];
+
+		$this->assertTrue( $this->queueHasWork(), 'The upload request queues the image.' );
+	}
+
+	/**
+	 * The AI upload hook waits for the finalize request as well, and still
+	 * queues the image as a recent upload there, so that an AI file name is
+	 * applied without the usage check.
+	 */
+	public function test_ai_upload_hook_queues_a_recent_upload_at_finalize() {
+		$settings             = \wpSPIO()->settings();
+		$settings->enable_ai  = 1;
+		$settings->ai_gen_alt = 1;
+		$settings->autoAI     = 1;
+
+		$admin = AdminController::getInstance();
+		remove_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleImageUploadHook' ), 5 );
+		add_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleAiImageUploadHook' ), 4, 2 );
+		try {
+			$id = $this->uploadWithoutSizes();
+			$this->assertFalse( $this->queueHasWork(), 'The upload request queues no AI request.' );
+
+			$subSizes   = $this->sideloadSizes( $id );
+			$subSizes[] = $this->sideloadScaled( $id );
+			$this->finalizeUpload( $id, $subSizes );
+		} finally {
+			remove_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleAiImageUploadHook' ), 4 );
+			add_filter( 'wp_generate_attachment_metadata', array( $admin, 'handleImageUploadHook' ), 5, 2 );
+		}
+
+		$this->assertTrue( $this->queueHasWork(), 'The finalize request queues the AI request.' );
+
+		global $wpdb;
+		$value = (string) $wpdb->get_var( $wpdb->prepare( "SELECT value FROM {$wpdb->prefix}shortpixel_queue WHERE item_id = %d", $id ) );
+		$this->assertStringContainsString( 'requestAlt', $value, 'Sentinel: the queued item is the AI request.' );
+		$this->assertMatchesRegularExpression( '/"recent_upload":\s*true/', $value, 'The AI request is flagged as a recent upload.' );
 	}
 }
