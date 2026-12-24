@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Api;
 
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;

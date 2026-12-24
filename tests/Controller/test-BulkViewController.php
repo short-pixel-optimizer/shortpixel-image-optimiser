@@ -10,6 +10,10 @@
  *     identifier; null panel returns false.
  *   - getApproxData() — returns a stdClass with the expected shape
  *     (exercised against a real DB via StatsController; counts are clamped ≥ 0).
+ *   - The selection panel (bulk/part-selection) — renders to its end with
+ *     thumbnail processing on and off; no option is locked without a
+ *     multisite network override (disableLockedAttr()). The locked state is
+ *     covered in the multisite suite.
  *
  * NOT covered here:
  *   - load() — renders the full bulk template; too many chained singletons
@@ -383,5 +387,113 @@ class BulkViewControllerTest extends WP_UnitTestCase {
 				file_put_contents( $log_path, $prior );
 			}
 		}
+	}
+
+	// -----------------------------------------------------------------
+	// Selection panel (bulk/part-selection) and the network lock helper
+	// -----------------------------------------------------------------
+
+	/**
+	 * Renders the selection panel of the bulk page and returns its HTML.
+	 *
+	 * An error raised while the template runs (for instance a call to a
+	 * method the controller does not have) fails the calling test.
+	 */
+	private function renderSelectionPanel(): string {
+		$c = $this->freshController();
+
+		$viewRef  = new ReflectionClass( \ShortPixel\ViewController::class );
+		$viewProp = $viewRef->getProperty( 'view' );
+		$viewProp->setAccessible( true );
+		$view         = $viewProp->getValue( $c );
+		$view->approx = $this->invokeProtected( $c, 'getApproxData' );
+
+		$level = ob_get_level();
+		ob_start();
+		try {
+			$c->loadView( 'bulk/part-selection', false );
+			return (string) ob_get_contents();
+		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
+		}
+	}
+
+	/** Returns the opening tag of the element with the given id. */
+	private function tagWithId( string $html, string $id ): string {
+		$this->assertSame( 1, preg_match( '/<(?:input|select)\b[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $match ), "The selection panel must hold one input or select with id $id." );
+		return $match[0];
+	}
+
+	/**
+	 * The "Optimize thumbnails" switch is only part of the panel when
+	 * thumbnail processing is turned off in the settings. The panel must
+	 * render to its end in that state.
+	 */
+	public function test_selection_panel_renders_with_the_thumbnails_switch_when_thumbnail_processing_is_off() {
+		$settings = \wpSPIO()->settings();
+		$before   = $settings->processThumbnails;
+		$settings->processThumbnails = 0;
+
+		try {
+			$html = $this->renderSelectionPanel();
+		} finally {
+			$settings->processThumbnails = $before;
+		}
+
+		$this->assertStringContainsString( 'id="thumbnails_checkbox"', $html, 'The thumbnails switch is offered when thumbnail processing is off.' );
+		$this->assertStringContainsString( 'data-action="CreateBulk"', $html, 'The panel must render to its last button.' );
+	}
+
+	public function test_selection_panel_leaves_the_thumbnails_switch_out_when_thumbnail_processing_is_on() {
+		$settings = \wpSPIO()->settings();
+		$before   = $settings->processThumbnails;
+		$settings->processThumbnails = 1;
+
+		try {
+			$html = $this->renderSelectionPanel();
+		} finally {
+			$settings->processThumbnails = $before;
+		}
+
+		$this->assertStringNotContainsString( 'id="thumbnails_checkbox"', $html );
+		$this->assertStringContainsString( 'data-action="CreateBulk"', $html, 'The panel must render to its last button.' );
+	}
+
+	/**
+	 * Without a multisite network override no bulk option is locked: the
+	 * helper returns nothing and the panel shows neither a disabled option
+	 * nor the "set by the network administrator" note. (AVIF is left out:
+	 * its switch is also disabled when the license has no AVIF.)
+	 */
+	public function test_selection_panel_locks_no_option_without_a_network_override() {
+		$settings = \wpSPIO()->settings();
+		$this->assertFalse( $settings->isNetworkOverrideEnabled(), 'Sentinel: no network override in this environment.' );
+
+		$c = $this->freshController();
+		foreach ( array( 'processThumbnails', 'autoAIBulk', 'aiPreserve', 'ai_content_replace', 'createWebp', 'createAvif', 'doBackgroundProcess' ) as $name ) {
+			$this->assertSame( '', $c->disableLockedAttr( $name ), "$name must not be locked." );
+		}
+
+		$before = array(
+			'processThumbnails' => $settings->processThumbnails,
+			'enable_ai'         => $settings->enable_ai,
+		);
+		$settings->processThumbnails = 0;
+		$settings->enable_ai         = 1;
+
+		try {
+			$html = $this->renderSelectionPanel();
+		} finally {
+			foreach ( $before as $name => $value ) {
+				$settings->{$name} = $value;
+			}
+		}
+
+		foreach ( array( 'thumbnails_checkbox', 'autoai_checkbox', 'aipreserve_checkbox', 'ai_content_replace_select', 'webp_checkbox', 'background_checkbox' ) as $id ) {
+			$this->assertStringNotContainsString( 'disabled', $this->tagWithId( $html, $id ), "$id must not be disabled." );
+		}
+		$this->assertStringNotContainsString( 'network-locked', $html );
 	}
 }

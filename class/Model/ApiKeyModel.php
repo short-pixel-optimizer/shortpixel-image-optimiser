@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -277,7 +278,6 @@ class ApiKeyModel extends \ShortPixel\Model
       }
       elseif( ($key != $this->apiKey || ! $this->verifiedKey) && $key != $this->apiKeyTried)
       {
-        Log::addDebug('Validate Key' . $key);
         $valid = $this->validateKey($key);
       }
       elseif($key == $this->apiKey) // all is fine!
@@ -400,9 +400,7 @@ class ApiKeyModel extends \ShortPixel\Model
    */
   protected function validateKey($key)
   {
-    Log::addDebug('Validating Key ' . $key);
     // first, save Auth to satisfy getquotainformation
-
     $quotaData = $this->remoteValidate($key);
 
     $checked_key = ($quotaData['APIKeyValid']) ? true : false;

@@ -475,6 +475,30 @@ class FrontImageTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'caption=', $out, 'caption is not an HTML attribute — must not appear in <img>' );
 	}
 
+	/**
+	 * A rebuilt tag carries no attribute the original tag does not have.
+	 * libxml2 before 2.14 ends an attribute name at 100 characters and reads
+	 * the rest as a second attribute, here `title`; the author of the tag
+	 * chooses that remainder, so it must not become an attribute.
+	 */
+	public function test_buildImage_keeps_a_long_attribute_name_in_one_piece() {
+		$long = 'data-' . str_repeat( 'a', 95 ) . 'title';
+		$raw  = '<img src="' . $this->sampleUrl() . '" ' . $long . '="hello" alt="ok" />';
+
+		// SENTINELS: the original tag has one long attribute and no title attribute.
+		$this->assertSame( 105, strlen( $long ), 'Sentinel: the attribute name is 105 characters long.' );
+		$this->assertDoesNotMatchRegularExpression( '/\stitle=/', $raw, 'Sentinel: the original tag has no title attribute.' );
+
+		$fi  = new FrontImage( $raw );
+		$out = $fi->buildImage();
+
+		// SENTINEL: the tag was rebuilt with its ordinary attributes.
+		$this->assertStringContainsString( 'alt="ok"', $out, 'Sentinel: the rebuilt tag carries the alt.' );
+
+		$this->assertDoesNotMatchRegularExpression( '/\stitle=/', $out, 'The rebuilt tag has no attribute the original lacks.' );
+		$this->assertStringContainsString( ' ' . $long . '="hello"', $out, 'The long attribute keeps its name and value.' );
+	}
+
 	/*
 	 * buildSource — emits a <source> element with the chosen prefix
 	 */

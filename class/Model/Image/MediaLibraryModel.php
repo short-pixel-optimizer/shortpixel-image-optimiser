@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Model\Image;
 
 if (! defined('ABSPATH')) {
@@ -113,9 +113,9 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	 */
 	public function __construct($post_id, $path)
 	{
-		$this->id = $post_id;
+		$this->id = (int) $post_id; // Post IDs from $wpdb and hooks arrive as numeric strings.
 
-		parent::__construct($path, $post_id, null);
+		parent::__construct($path, $this->id, null);
 
 		// Set AFTER PARENT, because it's overwritten.
 		$this->imageType = self::IMAGE_TYPE_MAIN;
@@ -384,7 +384,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		$url = $this->fs()->checkURL(wp_get_attachment_url($this->id));
 		if (true === $this->getMeta()->convertMeta()->hasPlaceHolder()) {
 			$extension = pathinfo($url, PATHINFO_EXTENSION);
-			$url = str_replace($extension, $this->getMeta()->convertMeta()->getFileFormat(), $url);
+			$url = str_replace($extension, (string) $this->getMeta()->convertMeta()->getFileFormat(), $url);
 		}
 
 		return $url;
@@ -582,8 +582,12 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		} 
 
 
+		// WordPress metadata can hold numeric strings (imports, offload plugins); width and height are ?int.
+		$width = is_numeric($width) ? (int) $width : null;
+		$height = is_numeric($height) ? (int) $height : null;
+
 		if (isset($wpmeta['filesize']) && intval($wpmeta['filesize']) > 0) {
-			$this->filesize = $wpmeta['filesize'];
+			$this->filesize = (int) $wpmeta['filesize'];
 		}
 
 		// if meta is (mostly) empty and no sizes ( no thumbnails ) and no width, this might not be image, nor processable.
@@ -607,8 +611,8 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 
 			foreach ($meta_sizes as $name => $data) {
 				if (isset($data['file'])) {
-					$width = (isset($data['width'])) ? $data['width'] : null;
-					$height = (isset($data['height'])) ? $data['height'] : null;
+					$width = (isset($data['width']) && is_numeric($data['width'])) ? (int) $data['width'] : null;
+					$height = (isset($data['height']) && is_numeric($data['height'])) ? (int) $data['height'] : null;
 					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $data['file'], $name);
 					$meta = new ImageThumbnailMeta();
 					$meta->originalWidth = $width; // get from WP
@@ -626,7 +630,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 					}
 
 					if (isset($data['filesize']) && intval($data['filesize']) > 0)
-						$thumbObj->filesize = $data['filesize'];
+						$thumbObj->filesize = (int) $data['filesize'];
 
 					$thumbnails[$name] = $thumbObj;
 				}
@@ -982,6 +986,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$thumbnail->handleOptimizedFileType($resultData); // check for webps /etc
 
 			if ($thumbnail->isOptimized()) {
+				Log::addWarn('HandleOptimize encountered optimize thumbnail?');
 				continue;
 			}
 			// Catch serious issues witht thumbnails, ignore the user ones. if they come back, try to process.
@@ -1168,7 +1173,11 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	 *   - DB rows present: hydrate image_meta, then for each WP-declared
 	 *     thumbnail merge in the stored meta (removing it from the DB
 	 *     payload as it's consumed). Any leftover DB thumbnails with a
-	 *     `file` property are unlisted thumbnails — rebuild them from disk.
+	 *     `file` property are unlisted thumbnails — rebuild them from disk,
+	 *     unless a listed size points at the same file: that size takes over
+	 *     the optimized data. Leftover optimized sizes without `file` are
+	 *     kept while their file exists, because the WordPress size list is
+	 *     incomplete while thumbnails are being regenerated.
 	 *     Retinas and the unscaled original are loaded the same way.
 	 *   - If any object mutated its meta during load (verifyImage repairs,
 	 *     etc.), save the changes back to persist the fix — but only when
@@ -1182,14 +1191,10 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	protected function loadMeta()
 	{
 		$metadata = $this->getDBMeta();
-		$settings = \wpSPIO()->settings();
-
 		$this->image_meta = new ImageMeta();
-		$fs = \wpSPIO()->fileSystem();
 
 		if (false === $metadata) {
 			// Thumbnails is a an array of ThumbnailModels
-		//	$this->thumbnails = $this->loadThumbnailsFromWP();
 			$result = $this->checkLegacy();
 			if ($result) {
 				$this->saveMeta();
@@ -1200,7 +1205,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				$metadata = new \stdClass;
 			}
 		}
-		//} elseif (is_object($metadata)) {
 
 			if (property_exists($metadata, 'image_meta'))
 			{
@@ -1229,11 +1233,30 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				{
 					// Load from Class and file, might be an unlisted one. Meta doesn't save file info, so without might prove a problem!
 
-					// If file is not set, it's indication it's not a unlisted image, we can't add it.
-					if (! property_exists($thumbMeta, 'file'))
-						continue;
+					$isUnlisted = property_exists($thumbMeta, 'file');
 
-					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $thumbMeta->file, $name);
+					if (true === $isUnlisted)
+					{
+						$fileName = $thumbMeta->file;
+					}
+					// Optimized size that WordPress doesn't list (now). While thumbnails are partially regenerated the WordPress list is incomplete; keep the size, otherwise its file is taken for unlisted and its record is removed. 
+					elseif (self::FILE_STATUS_SUCCESS === (int) $thumbMeta->status && isset($thumbMeta->originalWidth, $thumbMeta->originalHeight))
+					{
+						$baseObj = $this->isScaled() ? $this->getOriginalFile() : $this; // thumbnails are named after the unscaled file.
+						$fileName = $baseObj->getFileBase() . '-' . $thumbMeta->originalWidth . 'x' . $thumbMeta->originalHeight . '.' . $this->getExtension();
+					}
+					else
+					{
+						continue;
+					}
+
+					// Record named after its own file: an unlisted one that lost the file marker.
+					if ($name === $fileName)
+					{
+						$isUnlisted = true;
+					}
+
+					$thumbObj = $this->getThumbnailModel($this->getFileDir() . $fileName, $name);
 
 					$newMeta = new ImageThumbnailMeta();
 					$newMeta->fromClass($thumbMeta);
@@ -1241,10 +1264,37 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 					$thumbObj->setName($name);
 					$thumbObj->verifyImage();
 
-					if ($thumbObj->exists()) // if we exist.
+					if (false === $thumbObj->exists())
 					{
-						$thumbnails[$name] = $thumbObj;
+						continue;
 					}
+
+					// An unlisted file that is (again) listed under a size name is dropped, the listed size goes on with it. 
+					if (true === $isUnlisted)
+					{
+						$isListed = false;
+						foreach ($thumbnails as $listedObj)
+						{
+							if ($listedObj->getFileName() !== $fileName || ! is_null($listedObj->getMeta('file')))
+								continue;
+
+							$isListed = true;
+
+							// Take over the optimized data, unless the file was replaced since.
+							if (false === $listedObj->isOptimized() && $thumbObj->isOptimized() && $thumbObj->getFileSize() === $thumbObj->getMeta('compressedSize'))
+							{
+								$databaseID = $listedObj->getMeta('databaseID');
+								$listedObj->setMetaObj($thumbObj->getMetaObj());
+								$listedObj->setMeta('databaseID', $databaseID); // one record per size.
+								$listedObj->setMeta('file', null); // not unlisted anymore.
+							}
+						}
+
+						if (true === $isListed)
+							continue;
+					}
+
+					$thumbnails[$name] = $thumbObj;
 				}
 			}
 
@@ -1292,7 +1342,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				$this->saveMeta();
 				$this->resetRecordChanges();
 			}
-		//} // Elseif metadata object.
 
 		$this->loadLooseItems();
 	}
@@ -1348,7 +1397,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$duplicates = $this->getWPMLDuplicates();
 			if (count($duplicates) > 0) //duplicates found, but not saved.
 			{
-
 				$in_str_arr = array_fill(0, count($duplicates), '%s');
 				$in_str = join(',', $in_str_arr);
 
@@ -1379,13 +1427,12 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		$metadata->image_meta = new \stdClass;
 		$metadata->thumbnails = array();
 
-		//$metadata = new \stdClass; // main image
 		for ($i = 0; $i < count($meta); $i++) {
 			$record = $meta[$i];
 
 			// @todo Here goes all the table stuff looking like metadata objects.
 			$data = new \stdClass;
-			$data->databaseID = $record->id;
+			$data->databaseID = (int) $record->id;
 			$data->status = $record->status;
 			$data->compressionType = $record->compression_type;
 			$data->compressedSize = $record->compressed_size;
@@ -1542,7 +1589,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		}
 
 		if (property_exists($data, 'errorMessage')) {
-			if (is_null($data->errorMessage) || strlen(trim($data->errorMessage)) == 0) {
+			if (is_null($data->errorMessage) || strlen(trim((string) $data->errorMessage)) == 0) {
 				unset($data->errorMessage);
 			}
 		}
@@ -2451,7 +2498,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		 $postDate = new \DateTime($date);
 
 		 try{
-			$date = new \DateTime($options['date']); 
+			$date = new \DateTime((string) $options['date']); 
 		 }
 		 catch(\Exception $e)
 		 {
@@ -2832,7 +2879,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$current_id = $this->id;
 
 			foreach ($WPMLduplicates as $duplicate_id) {
-				$this->id = $duplicate_id;
+				$this->id = (int) $duplicate_id;
 				//$this->removeLegacy(); // RemoveLegacy upwards already removed.
 
 				$duplicate_meta = wp_get_attachment_metadata($duplicate_id);
@@ -3290,7 +3337,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 
 		Log::addDebug("Conversion of legacy: " . $this->get('id'), array($metadata));
 
-		$type = isset($data['type']) ? $this->legacyConvertType($data['type']) : '';
+		$type = isset($data['type']) ? $this->legacyConvertType($data['type']) : null;
 
 		$improvement = (isset($metadata['ShortPixelImprovement']) && is_numeric($metadata['ShortPixelImprovement']) && $metadata['ShortPixelImprovement'] > 0) ? $metadata['ShortPixelImprovement'] : 0;
 
@@ -3308,10 +3355,10 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			if ($status == self::FILE_STATUS_SUCCESS) {
 				//strtotime($tsOptimized)
 				$thedate = (isset($data['date'])) ? $data['date'] : false;
-				$newdate = \DateTime::createFromFormat('Y-m-d H:i:s', $thedate);
+				$newdate = \DateTime::createFromFormat('Y-m-d H:i:s', (string) $thedate);
 
 				if ($newdate === false) {
-					$newdate = \DateTime::createFromFormat('Y-m-d H:i:s', get_post_time('Y-m-d H:i:s', false, $this->id));
+					$newdate = \DateTime::createFromFormat('Y-m-d H:i:s', (string) get_post_time('Y-m-d H:i:s', false, $this->id));
 				}
 
 				/// If not date could be established just omit.
@@ -3345,8 +3392,8 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$this->image_meta->avif = $this->checkLegacyFileTypeFileName($this, 'avif');
 
 
-			$this->width = isset($metadata['width']) ? $metadata['width'] : false;
-			$this->height = isset($metadata['height']) ? $metadata['height'] : false;
+			$this->width = (isset($metadata['width']) && is_numeric($metadata['width'])) ? (int) $metadata['width'] : null;
+			$this->height = (isset($metadata['height']) && is_numeric($metadata['height'])) ? (int) $metadata['height'] : null;
 
 			$this->recordChanged(true);
 		}
@@ -3363,7 +3410,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		{
 			$this->thumbnails = $this->loadThumbnailsFromWP();
 		}
-
 
 		foreach ($this->thumbnails as $thumbname => $thumbnailObj) // ThumbnailModel
 		{
@@ -3392,7 +3438,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				$thumbnailObj->image_meta->webp = $this->checkLegacyFileTypeFileName($thumbnailObj, 'webp');
 				$thumbnailObj->image_meta->avif = $this->checkLegacyFileTypeFileName($thumbnailObj, 'avif');
 
-				if (strpos($thumbname, 'sp-found') !== false) // File is 'unlisted', also save file information.
+				if (strpos((string) $thumbname, 'sp-found') !== false) // File is 'unlisted', also save file information.
 				{
 					$thumbnailObj->image_meta->file = $thumbnailObj->getFileName();
 				}
@@ -3618,7 +3664,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		} elseif ($error == 'backup-fail' || $error == 'write-fail') {
 			$status = self::FILE_STATUS_ERROR;
 		} elseif ($error < 0) {
-			$status = $error;
+			$status = (int) $error; // Legacy ErrCode values are stored as strings.
 		}
 		else  // Else because we must, if nothing else. 
 		{
@@ -3753,9 +3799,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 	 */
 	protected function addUnlisted($check_only = false)
 	{
-		// Setting must be active.
-		/*if (! \wpSPIO()->settings()->optimizeUnlisted )
-         return; */
 		$searchUnlisted = \wpSPIO()->settings()->optimizeUnlisted;
 
 		// Don't do this in trustedMode, many file operations here. 
@@ -3763,7 +3806,6 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		{
 			return;
 		}
-
 
 		// Don't check this more than once per run-time.
 		if (in_array($this->get('id'), self::$unlistedChecked) && $check_only === false) {
@@ -3775,12 +3817,12 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		}
 
 		if (defined('SHORTPIXEL_CUSTOM_THUMB_SUFFIXES')) {
-			$suffixes = explode(',', SHORTPIXEL_CUSTOM_THUMB_SUFFIXES);
+			$suffixes = explode(',', \SHORTPIXEL_CUSTOM_THUMB_SUFFIXES);
 		} else
 			$suffixes = array();
 
 		if (defined('SHORTPIXEL_CUSTOM_THUMB_INFIXES')) {
-			$infixes = explode(',', SHORTPIXEL_CUSTOM_THUMB_INFIXES);
+			$infixes = explode(',', \SHORTPIXEL_CUSTOM_THUMB_INFIXES);
 		} else {
 			$infixes = array();
 		}
@@ -3822,9 +3864,14 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		if ($this->isScaled())
 			$processFiles[] = $this->getOriginalFile();
 
-		$all_files = scandir($this->getFileDir(),  SCANDIR_SORT_NONE);
-		$all_files = array_diff($all_files, $currentFiles);
+		$fileDir = $this->getFileDir(); 
+		$all_files = $fileDir->getFiles(); 
+		$all_files = array_map(function ($fileObj) {
+			return $fileObj->getFileName();
+		}, $all_files);
 
+		//$all_files = scandir($this->getFileDir(),  SCANDIR_SORT_NONE);
+		$all_files = array_diff($all_files, $currentFiles);
 
 		foreach ($processFiles as $mediaItem) {
 

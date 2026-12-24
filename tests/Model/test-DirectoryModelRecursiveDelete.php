@@ -102,6 +102,32 @@ class DirectoryModelRecursiveDeleteTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * A directory whose path lies below uploads, but which is itself a link
+	 * to a folder outside uploads, is refused before anything in it is
+	 * removed: the guard follows the real location, not the path.
+	 */
+	public function test_recursiveDelete_refuses_a_folder_linked_out_of_uploads() {
+		$sandbox = sys_get_temp_dir() . '/spio-recursive-delete-' . uniqid();
+		mkdir( $sandbox . '/sub', 0755, true );
+		file_put_contents( $sandbox . '/keep.txt', 'x' );
+		file_put_contents( $sandbox . '/sub/keep.txt', 'x' );
+		$link = dirname( $this->tree ) . '/linked-out';
+		$this->assertTrue( symlink( $sandbox, $link ), 'Sentinel: the link out of uploads is created.' );
+
+		try {
+			$this->assertFalse( ( new DirectoryModel( $link ) )->recursiveDelete() );
+			$this->assertFileExists( $sandbox . '/keep.txt', 'The files directly in the link target stay.' );
+			$this->assertFileExists( $sandbox . '/sub/keep.txt', 'The subfolders of the link target stay.' );
+		} finally {
+			unlink( $link );
+			unlink( $sandbox . '/sub/keep.txt' );
+			unlink( $sandbox . '/keep.txt' );
+			rmdir( $sandbox . '/sub' );
+			rmdir( $sandbox );
+		}
+	}
+
 	public function test_isEmpty_reports_entries() {
 		$empty = $this->tree . '/empty';
 		mkdir( $empty );
@@ -115,22 +141,12 @@ class DirectoryModelRecursiveDeleteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Pins a known defect: when the uploads folder is reached through a
-	 * symlink (deployments that link `uploads` to a shared folder),
-	 * recursiveDelete() does not remove a tree below it. The subfolder
-	 * guard compares the unresolved path of the directory with the resolved
-	 * paths that getSubDirectories() answers, so every subfolder counts as
-	 * lying outside: the files directly in the directory are removed, but
-	 * no subfolder is entered, the directory is not empty, and the answer is
-	 * false. The automatic backup removal of whole year folders and the
-	 * "remove all backups" tool then leave the backups in their subfolders.
-	 *
-	 * @todo See DirectoryModel::recursiveDelete(): compare with the
-	 *       resolved uploads path.
-	 * When fixed, this test fails; flip it: the answer is true and the
-	 * tree is gone.
+	 * When the uploads folder is reached through a symlink (deployments that
+	 * link `uploads` to a shared folder), getSubDirectories() answers
+	 * resolved paths while wp_upload_dir() answers the path through the
+	 * link. Both guards compare resolved paths, so the whole tree is removed.
 	 */
-	public function test_recursiveDelete_below_a_symlinked_uploads_folder_keeps_the_subfolders_pinned_for_deferred_fix() {
+	public function test_recursiveDelete_removes_the_tree_below_a_symlinked_uploads_folder() {
 		$upload = wp_upload_dir();
 		$real   = untrailingslashit( $upload['basedir'] );
 		$link   = $real . '-link-' . uniqid();
@@ -152,9 +168,8 @@ class DirectoryModelRecursiveDeleteTest extends WP_UnitTestCase {
 
 			$result = ( new DirectoryModel( $tree ) )->recursiveDelete();
 
-			$this->assertFalse( $result, 'Pinned: fixed? The tree below a symlinked uploads folder is removed and the answer is true — flip this pin.' );
-			$this->assertFileExists( $this->tree . '/sub/b.jpg', 'Pinned: the subfolder is not entered, its file stays.' );
-			$this->assertFileDoesNotExist( $this->tree . '/a.jpg', 'The files directly in the directory are removed.' );
+			$this->assertTrue( $result, 'The tree below a symlinked uploads folder is removed.' );
+			$this->assertDirectoryDoesNotExist( $this->tree, 'The subfolders are entered and the tree is gone.' );
 		} finally {
 			remove_filter( 'upload_dir', $viaLink );
 			unlink( $link );

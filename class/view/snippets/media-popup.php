@@ -48,7 +48,7 @@ $scale_sizes =
 	$disabled = ($max_size <= $image_width) ? ' disabled ' : '';
 
 	 $scaleOptions .= sprintf('<li><input type="radio" name="scale" value="%s" %s > %s </li>',
-	 $scaleName, $checked . $disabled, $scaleName . 'x'
+	 esc_attr($scaleName), $checked . $disabled, $scaleName . 'x'
 	);
  }
 

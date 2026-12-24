@@ -82,9 +82,7 @@ class Woocommerce
 			if (\wpSPIO()->env()->plugin_active('woocommerce'))
 			{
 				 add_filter('woocommerce_regenerate_images_intermediate_image_sizes', array($this, 'signalWC'));
-
 				 add_filter('woocommerce_debug_tools', array($this, 'addWarning'));
-
 				 // If new images are created, drop the optimize data of them . Late as possible, this is a hook often used by plugins to refine.
 				 add_filter('intermediate_image_sizes_advanced', array($this, 'handleCreateImages'), 99, 3);
 
@@ -97,12 +95,14 @@ class Woocommerce
 		 * `intermediate_image_sizes_advanced` fire is a regeneration
 		 * (not a fresh upload) and should drop optimised state.
 		 *
-		 * @return void
+		 * @param array $unfiltered_sizes Size list passed by the WC filter.
+		 * @return array The same size list, unchanged.
 		 */
 		// This hook is ran just before create new images / regenerating them. Only then signal to check for optimized thumbs et al.
-		public function signalWC()
+		public function signalWC($unfiltered_sizes)
 		{
 				self::$SIGNAL = true;
+				return $unfiltered_sizes; 
 		}
 
 		/**

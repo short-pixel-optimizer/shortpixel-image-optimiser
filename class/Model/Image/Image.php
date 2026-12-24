@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Model\Image;
 
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
@@ -247,7 +247,6 @@ Class Image extends \ShortPixel\Model\File\FileModel
          */
         protected function loadGDImage()
         {
-
             $image = @imagecreatefrompng($this->getFullPath());
 
             if (false !== $image)

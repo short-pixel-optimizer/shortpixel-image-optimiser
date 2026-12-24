@@ -285,6 +285,48 @@ class UiHelperTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'width="32"', $html );
 	}
 
+	public function test_getIcon_includes_height_attribute_when_provided() {
+		$html = UiHelper::getIcon( 'res/img/logo.png', array( 'height' => 24 ) );
+		$this->assertStringContainsString( 'height="24"', $html );
+	}
+
+	public function test_getIcon_includes_both_width_and_height_when_provided() {
+		$html = UiHelper::getIcon(
+			'res/img/logo.png',
+			array(
+				'width'  => 32,
+				'height' => 24,
+			)
+		);
+		$this->assertStringContainsString( 'width="32"', $html );
+		$this->assertStringContainsString( 'height="24"', $html );
+	}
+
+	public function test_getIcon_omits_size_attributes_when_none_are_given() {
+		$html = UiHelper::getIcon( 'res/img/logo.png' );
+		$this->assertStringNotContainsString( 'width=', $html );
+		$this->assertStringNotContainsString( 'height=', $html );
+	}
+
+	/**
+	 * The size values end up inside attribute quotes, so a quote in the
+	 * value must not be able to close the attribute and add another one.
+	 */
+	public function test_getIcon_escapes_the_width_and_height_values() {
+		$html = UiHelper::getIcon(
+			'res/img/logo.png',
+			array(
+				'width'  => '32" onload="alert(1)',
+				'height' => '24" onerror="alert(2)',
+			)
+		);
+
+		$this->assertStringNotContainsString( 'onload="alert(1)"', $html );
+		$this->assertStringNotContainsString( 'onerror="alert(2)"', $html );
+		$this->assertStringContainsString( 'width="32&quot; onload=&quot;alert(1)"', $html );
+		$this->assertStringContainsString( 'height="24&quot; onerror=&quot;alert(2)"', $html );
+	}
+
 	/*
 	 * getAction
 	 */

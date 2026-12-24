@@ -33,7 +33,7 @@ class ShortPixelFeedback {
         }
         // Deactivation
         add_filter( 'plugin_action_links_' . plugin_basename( $this->plugin_file ), array( $this, 'filterActionLinks') );
-				add_filter('network_admin_plugin_action_links_' . plugin_basename( $this->plugin_file ), array( $this, 'filterActionLinks'));
+		add_filter('network_admin_plugin_action_links_' . plugin_basename( $this->plugin_file ), array( $this, 'filterActionLinks'));
         add_action( 'admin_footer-plugins.php', array( $this, 'goodbyeAjax') );
         add_action( 'wp_ajax_shortpixel_deactivate_plugin', array( $this, 'deactivatePluginCallback') );
 
@@ -320,9 +320,6 @@ class ShortPixelFeedback {
     public function deactivatePluginCallback() {
 
         check_ajax_referer( 'shortpixel_deactivate_plugin', 'security' );
-
-
-				Log::addDebug('Deactive Plugin Callback POST', $_POST);
 
         if ( isset($_POST['reason']) && isset($_POST['details']) && isset($_POST['anonymous']) ) {
             require_once(\WPSPIO()->plugin_path() . 'class/view/shortpixel-plugin-request.php');

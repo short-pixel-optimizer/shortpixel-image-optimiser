@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Api;
 
 use ShortPixel\Helper\UtilHelper;
@@ -153,14 +154,18 @@ abstract class RequestManager
   protected function doRequest(QueueItem $qItem, $requestParameters )
 	{
 		$response = wp_remote_post($this->apiEndPoint, $requestParameters );
-    Log::addDebug('ShortPixel API Request sent to ' . $this->apiEndPoint , $requestParameters['body']);
+
+    // Body is a JSON string here, or false when encoding failed. Keep the API key out of the log.
+    $logBody = json_decode((string) $requestParameters['body'], true);
+    unset($logBody['key']);
+    Log::addDebug('ShortPixel API Request sent to ' . $this->apiEndPoint , $logBody);
 
 		//only if $Blocking is true analyze the response
     if ( $requestParameters['blocking'] )
 		{
 				if ( is_object($response) && get_class($response) == 'WP_Error' )
 				{
-						$errorMessage = $response->errors['http_request_failed'][0];
+						$errorMessage = (string) ($response->errors['http_request_failed'][0] ?? '');
 						$errorCode = self::STATUS_CONNECTION_ERROR;
             $is_fatal = false;
 

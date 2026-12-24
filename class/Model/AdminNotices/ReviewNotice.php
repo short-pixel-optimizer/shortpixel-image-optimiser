@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\AdminNotices;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -149,7 +150,7 @@ class ReviewNotice extends \ShortPixel\Model\AdminNoticeModel
         $buttons = '';
         for ($i = 1; $i <= 10; $i++)
         {
-            $buttons .= '<button type="button" class="spio-survey-score" data-score="' . $i . '">' . $i . '</button>';
+            $buttons .= '<button type="button" class="spio-survey-score" data-score="' . esc_attr($i) . '">' . $i . '</button>';
         }
 
         ob_start();

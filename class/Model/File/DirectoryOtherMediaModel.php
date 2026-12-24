@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\File;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -848,7 +849,7 @@ class DirectoryOtherMediaModel extends DirectoryModel
 
         $this->status = (int) $folder->status;
 
-        if (strlen($folder->name) == 0)
+        if (strlen((string) $folder->name) == 0)
           $this->name = basename($folder->path);
         else
           $this->name = $folder->name;

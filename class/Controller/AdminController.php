@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -39,6 +40,12 @@ class AdminController extends \ShortPixel\Controller
     /** @var int[] Post IDs for which the upload hook should be suppressed. */
 		private static $preventUploadHook = array();
     private static $recentUploads = [];  // Monitor recent uploads
+
+    /** @var array<int, \WP_REST_Request> REST requests that store an upload without sizes, keyed by attachment ID. The browser sends the sizes later. */
+    private static $browserUploads = [];
+
+    /** @var array<int, \WP_REST_Request> REST requests that complete a browser-side upload, keyed by attachment ID. */
+    private static $browserFinalizes = [];
 
 
     /**
@@ -91,11 +98,97 @@ class AdminController extends \ShortPixel\Controller
 
 
     /**
+     * Marks an attachment whose sizes are created in the browser (WordPress 7.1 and up).
+     *
+     * Such an upload takes several requests. The first one stores the uploaded file only;
+     * the sizes and the `-scaled` file, which becomes the main file, are sent after it, and
+     * the finalize request completes the upload. An image that is queued or converted in the
+     * first request ends up with its result on the wrong file, so the upload hooks skip a
+     * marked attachment and handle it in the finalize request.
+     *
+     * Without client-side processing there is no finalize request, so nothing is marked then.
+     *
+     * @hook rest_after_insert_attachment
+     *
+     * @param \WP_Post         $attachment The inserted or updated attachment.
+     * @param \WP_REST_Request $request    The REST request.
+     * @param bool             $creating   True for a new attachment, false for an update.
+     * @return void
+     */
+    public function markBrowserUpload($attachment, $request, $creating)
+    {
+        if (true !== $creating || false !== $request['generate_sub_sizes'])
+        {
+           return;
+        }
+
+        if (false === function_exists('wp_is_client_side_media_processing_enabled') || false === wp_is_client_side_media_processing_enabled())
+        {
+           return;
+        }
+
+        self::$browserUploads[(int) $attachment->ID] = $request;
+    }
+
+    /**
+     * Marks the attachment of a finalize request, the last request of a browser-side upload.
+     *
+     * The image is a recent upload in this request too, but add_attachment fired in an earlier one.
+     *
+     * @hook rest_request_before_callbacks
+     *
+     * @param mixed            $response Response so far, passed on unchanged.
+     * @param array            $handler  Route handler.
+     * @param \WP_REST_Request $request  The REST request.
+     * @return mixed The unchanged response.
+     */
+    public function markBrowserFinalize($response, $handler, $request)
+    {
+        if (preg_match('#^/wp/v2/media/(\d+)/finalize$#', (string) $request->get_route(), $matches))
+        {
+           self::$browserFinalizes[(int) $matches[1]] = $request;
+        }
+
+        return $response;
+    }
+
+    /**
+     * Removes the marks of markBrowserUpload() and markBrowserFinalize() when their request is done.
+     *
+     * @hook rest_request_after_callbacks
+     *
+     * @param mixed            $response Response, passed on unchanged.
+     * @param array            $handler  Route handler.
+     * @param \WP_REST_Request $request  The REST request.
+     * @return mixed The unchanged response.
+     */
+    public function clearBrowserUploadMarks($response, $handler, $request)
+    {
+        $isOtherRequest = function ($markedRequest) use ($request) {
+           return $markedRequest !== $request;
+        };
+
+        self::$browserUploads = array_filter(self::$browserUploads, $isOtherRequest);
+        self::$browserFinalizes = array_filter(self::$browserFinalizes, $isOtherRequest);
+
+        return $response;
+    }
+
+
+    /**
      * Handles the wp_generate_attachment_metadata filter to enqueue newly uploaded images for optimization.
      *
      * Skips processing when the post ID is in the prevent-list, when the attachment is
      * not a valid/processable image, or when PDF optimization is disabled. Runs format
      * conversion if applicable, then adds the item to the optimization queue.
+     *
+     * The conversion runs here only for an attachment added in this request
+     * (addAttachmentHook). Other plugins fire this filter again when they regenerate
+     * thumbnails, and WordPress's size list can be incomplete at that moment; such an
+     * image is left for the queue to convert.
+     *
+     * An upload whose sizes are created in the browser is skipped until its finalize
+     * request, see markBrowserUpload().
      *
      * @hook wp_generate_attachment_metadata
      *
@@ -112,7 +205,14 @@ class AdminController extends \ShortPixel\Controller
 					 return $meta;
 				}
 
+        // The browser still has to send the other files, the finalize request handles this image.
+        if (isset(self::$browserUploads[$id]))
+        {
+           return $meta;
+        }
+
 			  $fs = \wpSPIO()->filesystem();
+        
 				$fs->flushImageCache(); // it's possible file just changed by external plugin.
         $mediaItem = $fs->getImage($id, 'media');
 
@@ -151,7 +251,8 @@ class AdminController extends \ShortPixel\Controller
 					$converter = Converter::getConverter($mediaItem, true);
 
           // Convert only done by PNG atm, the rest is done via ImageModelToQueue.
-          if (is_object($converter) && $converter->isConvertable())
+          // Only new uploads are converted here. On regenerate the WordPress size list can be incomplete, the queue converts those later.
+          if (is_object($converter) && $converter->isConvertable() && in_array($id, self::$recentUploads))
 					{
 							$args = array('runReplacer' => false);
 
@@ -181,7 +282,8 @@ class AdminController extends \ShortPixel\Controller
      * Handles the upload hook to enqueue a newly uploaded image for AI alt-text generation.
      *
      * Skips IDs listed in the prevent-hook array. On success the item is added to the
-     * queue with the requestAlt action.
+     * queue with the requestAlt action. An upload whose sizes are created in the browser
+     * is skipped until its finalize request, see markBrowserUpload().
      *
      * @param array $meta WordPress attachment metadata.
      * @param int   $id   Attachment post ID.
@@ -194,6 +296,12 @@ class AdminController extends \ShortPixel\Controller
 				{
 					 return $meta;
 				}
+
+        // The browser still has to send the other files, the finalize request handles this image.
+        if (isset(self::$browserUploads[$id]))
+        {
+           return $meta;
+        }
 
         $fs = \wpSPIO()->filesystem();
 				$fs->flushImageCache(); // it's possible file just changed by external plugin.
@@ -211,7 +319,8 @@ class AdminController extends \ShortPixel\Controller
           $converter = Converter::getConverter($mediaItem, true);
 
           // Convert only done by PNG atm, the rest is done via ImageModelToQueue.
-          if (is_object($converter) && $converter->isConvertable())
+          // Only new uploads are converted here, see handleImageUploadHook.
+          if (is_object($converter) && $converter->isConvertable() && in_array($id, self::$recentUploads))
           {
                 $args = array('runReplacer' => false);
 
@@ -226,7 +335,7 @@ class AdminController extends \ShortPixel\Controller
         
         $args = ['action' => 'requestAlt'];
 
-        if (in_array($id, self::$recentUploads))
+        if (in_array($id, self::$recentUploads) || isset(self::$browserFinalizes[$id]))
         {
            $args['recent_upload'] = true; 
         }
@@ -423,7 +532,7 @@ class AdminController extends \ShortPixel\Controller
                  Log::addDebug('Hook: over timelimit detected, returning', $timelimit);
                  break;
               }
-							sleep($args['wait']);
+							sleep((int) $args['wait']);
 				}
 		}
 
@@ -474,7 +583,7 @@ class AdminController extends \ShortPixel\Controller
         {
            $running = false;
         }
-        sleep($args['wait']);
+        sleep((int) $args['wait']);
 
         $i++;
         if ($args['amount'] > 0 && $i >= $args['amount'])
@@ -940,8 +1049,8 @@ class AdminController extends \ShortPixel\Controller
 
         $args = array(
                 'id'    => 'shortpixel_processing',
-                'title' => '<div id="' . $id . '" title="' . $tooltip . '"><span class="stats hidden">0</span><img alt="' . __('ShortPixel icon','shortpixel-image-optimiser') . '" src="'
-                         . plugins_url( 'res/img/'.$icon, SHORTPIXEL_PLUGIN_FILE ) . '" success-url="' . $successLink . '"><span class="shp-alert">!</span>'
+                'title' => '<div id="' . esc_attr($id) . '" title="' . esc_attr($tooltip) . '"><span class="stats hidden">0</span><img alt="' . __('ShortPixel icon','shortpixel-image-optimiser') . '" src="'
+                         . esc_url(plugins_url( 'res/img/'.$icon, SHORTPIXEL_PLUGIN_FILE )) . '" success-url="' . esc_url($successLink) . '"><span class="shp-alert">!</span>'
                          . '<div class="controls">
                               <span class="dashicons dashicons-controls-pause pause" title="' . __('Pause', 'shortpixel-image-optimiser') . '">&nbsp;</span>
                               <span class="dashicons dashicons-controls-play play" title="' . __('Resume', 'shortpixel-image-optimiser') . '">&nbsp;</span>

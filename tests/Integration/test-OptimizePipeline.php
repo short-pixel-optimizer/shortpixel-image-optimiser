@@ -775,4 +775,47 @@ class OptimizePipelineTest extends SPIO_IntegrationTestCase {
 			rmdir( $detour );
 		}
 	}
+
+	/**
+	 * The main image was optimized while thumbnail processing was off. Then
+	 * thumbnails and WebP are turned on, so the item has work again: its
+	 * thumbnails need compression and every file needs a WebP. The main
+	 * image is in the request for its WebP only — it must not be flagged
+	 * for compression a second time, which would spend a credit on an
+	 * image that is already optimized.
+	 */
+	public function test_optimized_main_image_is_not_flagged_for_compression_when_only_thumbnails_need_it() {
+		$settings                    = \wpSPIO()->settings();
+		$settings->processThumbnails = 0;
+		$settings->createWebp        = 0;
+
+		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->optimizeAttachment( $attachment_id );
+
+		$settings                    = \wpSPIO()->settings();
+		$settings->processThumbnails = 1;
+		$settings->createWebp        = 1;
+
+		// Third argument false: a fresh model, not the cached one from the run above.
+		$image = \wpSPIO()->filesystem()->getImage( $attachment_id, 'media', false );
+
+		// SENTINELS: the main image is done, the item as a whole is not.
+		$this->assertTrue( $image->isOptimized(), 'Sentinel: the main image is optimized.' );
+		$this->assertTrue( $image->isProcessable(), 'Sentinel: the item still has work (its thumbnails).' );
+		$this->assertFalse( $image->isProcessable( true ), 'Sentinel: the main image file itself has no compression left to do.' );
+
+		$data = $image->getOptimizeData();
+		$main = 'shortpixel_main_donotuse';
+
+		$this->assertArrayHasKey( $main, $data['params'], 'Sentinel: the main image is part of the request (for its WebP).' );
+		$this->assertTrue( $data['params'][ $main ]['webp'], 'Sentinel: a WebP is requested for the main image.' );
+
+		$thumbs = array_diff_key( $data['params'], array( $main => true ) );
+		$this->assertNotEmpty( $thumbs, 'Sentinel: thumbnails are part of the request.' );
+		foreach ( $thumbs as $size => $params ) {
+			$this->assertTrue( $params['image'], "Thumbnail $size is not optimized yet, so compression is requested for it." );
+		}
+
+		$this->assertFalse( $data['params'][ $main ]['image'], 'The optimized main image must not be flagged for compression again.' );
+	}
 }

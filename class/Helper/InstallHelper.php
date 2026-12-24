@@ -63,12 +63,20 @@ class InstallHelper
 		// Fresh install only (no settings stored yet): remove EXIF by default, as the
 		// setting recommends. Not done via the SettingsModel default, because unsaved
 		// settings fall back to the default at read time and existing sites would flip.
-		// @todo On multisite with the network settings override enabled this per-site
-		// value is never read: the site gets the network value, which is the model
-		// default (keep EXIF) when the network option holds no `exif` key. Apply the
-		// fresh-install default to the network option as well.
+		// On multisite the default goes to the network option as well, when that holds
+		// no `exif` yet: with the network override enabled a site reads the network
+		// value (the model default, keep EXIF, when nothing is stored), and the network
+		// settings form starts from the same default as a single-site install. Saving
+		// the network form always stores `exif`, so an admin's choice is never replaced.
 		if (false === get_option('spio_settings', false)) {
 			$settings->exif = 0;
+
+			if (is_multisite() && class_exists('\ShortPixel\Model\MultiSettingsModel')) {
+				$networkSettings = \ShortPixel\Model\MultiSettingsModel::getInstance();
+				if (true === $networkSettings->setIfEmpty('exif', 0)) {
+					$networkSettings->onShutdown(); // persist now, activation is a one-off request.
+				}
+			}
 		}
 
 		$settings->onActivate();
@@ -100,10 +108,25 @@ class InstallHelper
 
 		// save remove.
 		$fs = new FileSystemController();
+
+
+		// Legacy check for old shortpixel log 
 		$log = $fs->getFile(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log");
 
 		if ($log->exists())
 			$log->delete();
+
+		// Legacy Delete for WPCli
+		$logcli = $fs->getFile(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log_wpcli");
+
+		if ($logcli->exists())
+			$logcli->delete();
+
+		// Removing current LogFiles 
+		Log::DeleteLog(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current"); 
+		Log::DeleteLog(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-wpcli"); 
+
+
 
 		// Known Transients in system, deleting this way for caches etc : 
 		$transients = [
@@ -133,7 +156,8 @@ class InstallHelper
 	 *
 	 * Delegates queue and API key removal to their respective controllers,
 	 * deletes the promo banner's dismissals option (`spio-promo-banner`), then
-	 * deletes known transients stored by the plugin.
+	 * deletes known transients, the quota option and the notices option
+	 * (`ShortPixel-notices`, which also holds the notice dismissals).
 	 *
 	 * @return void
 	 */
@@ -150,6 +174,8 @@ class InstallHelper
 		delete_transient('avif_server_check');
 		delete_transient(QuotaController::CACHE_NAME);
 		delete_option(QuotaController::OPTION_NAME);
+		// Stored notices and their dismissals (NoticeController's option).
+		delete_option('ShortPixel-notices');
 	}
 
 	/**

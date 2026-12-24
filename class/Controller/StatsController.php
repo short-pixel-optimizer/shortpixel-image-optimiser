@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -126,7 +127,7 @@ class StatsController extends \ShortPixel\Controller
       $item = $cacheControl->getItem('average_compression');
       if ($item->exists())
       {
-         return $item->getValue();
+         return (float) $item->getValue();
       }
       else {
 
@@ -139,6 +140,7 @@ class StatsController extends \ShortPixel\Controller
 
           if (is_numeric($result) && $result > 0)
           {
+             $result = (float) $result; // $wpdb->get_var() returns a numeric string.
              $cacheControl->storeItem('average_compression', $result);
              return $result;
           }

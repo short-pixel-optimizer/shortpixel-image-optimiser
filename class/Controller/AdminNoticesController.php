@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -74,7 +75,7 @@ class AdminNoticesController extends \ShortPixel\Controller
         }
         add_action('admin_notices', array($this, 'check_admin_notices'), 5); // run before the plugin admin notices
 
-				$this->initNotices();
+		$this->initNotices();
     }
 
     /**
@@ -107,7 +108,8 @@ class AdminNoticesController extends \ShortPixel\Controller
 		 * every version change. Two groups are cleared:
 		 *
 		 * - Notices used in older plugin versions that are no longer relevant
-		 *   (`MSG_FEATURE_SMARTCROP`, `MSG_FEATURE_HEIC`, `MSG_AVIF_ERROR`), so
+		 *   (`MSG_FEATURE_SMARTCROP`, `MSG_FEATURE_HEIC`, `MSG_AVIF_ERROR`, the
+		 *   4.x bulk-upgrade notice `UpgradeNotice201`), so
 		 *   stale notices do not linger after an upgrade.
 		 * - Notices that are still in use but whose stored copy may predate a
 		 *   change in their definition (`MSG_REVIEW_REMINDER`). A persistent
@@ -125,6 +127,11 @@ class AdminNoticesController extends \ShortPixel\Controller
 			Notices::removeNoticeByID('MSG_FEATURE_SMARTCROP');
 			Notices::removeNoticeByID('MSG_FEATURE_HEIC');
 			Notices::removeNoticeByID('MSG_AVIF_ERROR');
+			// Bulk-upgrade notice of the 4.x line. Its stored copy carries a
+			// callback holding the whole 4.x AdminNoticesController, whose
+			// `form_action` property is no longer declared, so unserialising
+			// the option raises a dynamic-property deprecation on PHP 8.2+.
+			Notices::removeNoticeByID('UpgradeNotice201');
 
 			// Not old, but re-created on upgrade so the stored copy picks up the
 			// current definition (see the docblock).
@@ -424,7 +431,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
            if (isset($offer['suppressedafter']))
            {
-              $time = strtotime($offer['suppressedafter']); 
+              $time = strtotime((string) $offer['suppressedafter']); 
               if ($time === false || $time <= time() )
               {
                 continue; 
@@ -496,7 +503,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
                 if (substr_count($message, '%s') == 2)
                 {
-                     $message = sprintf($message, '<a href="' . $link . '" target="_blank">', '</a>'); 
+                     $message = sprintf($message, '<a href="' . esc_url($link) . '" target="_blank">', '</a>'); 
                 }
             }
             
@@ -693,7 +700,7 @@ class AdminNoticesController extends \ShortPixel\Controller
         $notice = '';
         $matches = null;
 
-        if ( preg_match( $notices_pattern, $content, $matches ) ) {
+        if ( preg_match( $notices_pattern, (string) $content, $matches ) ) {
 
             if (! isset($matches[1]))
                 return ''; // no update texts.
@@ -728,7 +735,7 @@ class AdminNoticesController extends \ShortPixel\Controller
 
             foreach($versions as $version => $line)
             {
-                if (version_compare(SHORTPIXEL_IMAGE_OPTIMISER_VERSION, $version, '<') && version_compare($version, $new_version, '<='))
+                if (version_compare(SHORTPIXEL_IMAGE_OPTIMISER_VERSION, (string) $version, '<') && version_compare((string) $version, (string) $new_version, '<='))
                 {
                     $notice .= '<span>';
                     $notice .= $this->markdown2html( $line );

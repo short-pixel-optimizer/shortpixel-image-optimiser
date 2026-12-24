@@ -66,6 +66,10 @@ vendor-tests/bin/phpcs --standard=phpcs-security.xml <file>
 - Test files are `tests/**/test-<ClassName>.php`; test classes are `<Name>Test`.
 - Controllers and models are singletons — use `getInstance()`.
 - The plugin version lives in `wp-shortpixel.php`; do not copy it elsewhere.
+- **Changelog word limit.** The `== Changelog ==` section of `readme.txt` stays
+  under 5,000 words. Count it whenever you write a changelog entry and signal
+  when it is near or over the limit, suggesting which old entries to move to
+  `changelog.txt`. The full rule is "Plugin changelog" in `CLAUDE.md`.
 - **No bug numbers in the repo.** Bug tracking is internal; never write
   `BUG #42`, `pin42`, commit hashes as history, dates or names into code,
   tests or docs. A known open defect is a `@todo` in the nearest docblock

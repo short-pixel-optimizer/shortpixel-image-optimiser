@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -336,7 +337,7 @@ class BulkViewController extends \ShortPixel\ViewController
 			return false;
 
 		 $content = $log->getContents();
-		 $lines = array_filter(explode(';', $content));
+		 $lines = array_filter(explode(';', (string) $content));
 
 		 $output = '';
 
@@ -398,7 +399,7 @@ class BulkViewController extends \ShortPixel\ViewController
 
           if ($logFile->exists())
 					{
-            $errors = '<a data-action="OpenLog" data-file="' . $logFile->getFileBase() . '" href="' . $fs->pathToUrl($logFile) . '">' . $errors . '</a>';
+            $errors = '<a data-action="OpenLog" data-file="' . esc_attr($logFile->getFileBase()) . '" href="' . esc_url($fs->pathToUrl($logFile)) . '">' . $errors . '</a>';
 					}
 
 					$op = (isset($logData['operation'])) ? $logData['operation'] : false;
@@ -447,5 +448,12 @@ class BulkViewController extends \ShortPixel\ViewController
 
       return $view;
   }
+
+  public function disableLockedAttr(string $name): string
+  {
+     $settings = \wpSPIO()->settings(); 
+     	return (true === $settings->isNetworkOverridden($name)) ? 'disabled' : '';
+  }
+
 
 } // class

@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Front;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -104,10 +105,10 @@ class PageConverter extends \ShortPixel\Controller
        $env->is_croncall,
     ];
 
-		if ($env->is_admin || $env->is_ajaxcall || $env->is_jsoncall || $env->is_croncall )
-		{
+	if ($env->is_admin || $env->is_ajaxcall || $env->is_jsoncall || $env->is_croncall )
+	{
 			return false;
-		}
+	}
 
     // Beaver Builder
     if (isset($_GET['fl_builder']))
@@ -207,6 +208,13 @@ class PageConverter extends \ShortPixel\Controller
 		 {
 				return false;
 		 }
+
+		// REST is known only after 'parse_request', which comes after 'init' where the buffer starts.
+    	// This runs at buffer flush / filter time, when REST_REQUEST is defined.
+		if (wpSPIO()->env()->isRestRequest())
+		{
+			return false;
+		}
 		 return true;
 	}
 
@@ -295,7 +303,7 @@ class PageConverter extends \ShortPixel\Controller
      $replaceBlocks = array_filter($replaceBlocks, function ($replaceBlock)
      {
           // Check if block if from different domain (skip) but only if host set ( not relative )
-          if (strpos($replaceBlock->url, $this->site_domain) === false && isset($replaceBlock->parsed['host']))
+          if (strpos((string) $replaceBlock->url, (string) $this->site_domain) === false && isset($replaceBlock->parsed['host']))
           {
              return false;
           }
@@ -453,7 +461,7 @@ class PageConverter extends \ShortPixel\Controller
 	 */
 	private function trimURL($url)
 	{
-			$url = trim(strtok($url, ' '));
+			$url = trim((string) strtok((string) $url, ' '));
 			return $url;
 	}
 
@@ -522,7 +530,7 @@ class PageConverter extends \ShortPixel\Controller
 // https://stackoverflow.com/questions/276516/parsing-domain-from-a-url
 private function getDomain($url)
 {
-    $matches = preg_match("/[a-z0-9\-]{1,63}\.[a-z\.]{2,63}$/", parse_url($url, PHP_URL_HOST), $_domain_tld);
+    $matches = preg_match("/[a-z0-9\-]{1,63}\.[a-z\.]{2,63}$/", (string) parse_url($url, PHP_URL_HOST), $_domain_tld);
     if (false === $matches || 0 === $matches) // If pattern fails.
     {
        return parse_url($url, PHP_URL_HOST);

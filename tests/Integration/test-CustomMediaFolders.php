@@ -532,7 +532,11 @@ class CustomMediaFoldersTest extends SPIO_IntegrationTestCase {
 				'id'   => $custom_id,
 				'type' => 'custom',
 			);
-			$result = $optimizeMethod->invoke( $ajaxController );
+			// The AJAX dispatcher hands every handler the response object (one branch per queue type) and the request data.
+			$json         = new \stdClass();
+			$json->custom = new \stdClass();
+			$data         = array( 'id' => $custom_id, 'typeArray' => array( 'custom' ), 'action' => 'optimizeItem' );
+			$result       = $optimizeMethod->invoke( $ajaxController, $json, $data );
 			$this->assertIsObject( $result );
 			$this->assertIsArray( $result->custom->results, "optimizeItem must return a results array for custom id $custom_id" );
 		}

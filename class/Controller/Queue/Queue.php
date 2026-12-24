@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Queue;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -1026,7 +1027,7 @@ abstract class Queue
         }
 
 			$notQ = array(ShortQ::QSTATUS_DONE, ShortQ::QSTATUS_FATAL);
-			if (is_object($itemObj) && in_array(floor($itemObj->status), $notQ) === false )
+			if (is_object($itemObj) && in_array(floor((float) $itemObj->status), $notQ) === false )
 			{
           return true;
 			}

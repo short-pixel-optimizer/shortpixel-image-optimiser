@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 use ShortPixel\Controller\Backup\BackupController;
@@ -388,6 +389,11 @@ class EditMediaViewController extends \ShortPixel\ViewController
 						$debugInfo['virtual'] = array(__('Is Virtual: ', 'shortpixel-image-optimiser') . $vtext, $imageObj->getFullPath() );
 					}
 
+					if ($imageObj->is_streamwrapper())
+					{
+						$debugInfo['streamwrapper'] = array(__('Is Stream Wrapper', 'shortpixel-image-optimiser'), $imageObj->getFullPath(), 'SPIO · FileModel::is_streamwrapper() · the file is on a local stream wrapper (e.g. vip://) and is handled as a file system path');
+					}
+
           $debugInfo['size-mime'] = array(__('Size and Mime (ImageObj)', 'shortpixel-image-optimiser'), $imageObj->get('width') . 'x' . $imageObj->get('height'). ' (' . $imageObj->get('mime') . ')');
           $debugInfo['status'] = array(__('Status (ShortPixel)', 'shortpixel-image-optimiser'), $imageObj->getMeta('status') . ' '   );
 
@@ -545,7 +551,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
             {
 							$size = $thumbObj->get('size');
 
-              $display_size = ucfirst(str_replace("_", " ", $size));
+              $display_size = ucfirst(str_replace("_", " ", (string) $size));
 
               if ($thumbObj === false)
               {
@@ -579,7 +585,7 @@ class EditMediaViewController extends \ShortPixel\ViewController
 
 					$dbid = $thumbObj->getMeta('databaseID');
 
-              $debugInfo['thumbnail-' . $size] = array('', "<div class='$size previewwrapper'><img src='" . $url . "'><p class='label'>
+              $debugInfo['thumbnail-' . $size] = array('', "<div class='" . esc_attr($size) . " previewwrapper'><img src='" . esc_url($url) . "'><p class='label'>
 							<b>URL:</b> $url ( $display_size - $width X $height ) <br><b>FileName:</b>  $filename <br>
               <b>FileDir:</b> $fileDir <br> <b> $backupText </b> $backup </p>
 							<p><b>Processable: </b> $processable <br> <b>Restorable:</b>  $restorable <br> <b>Record:</b> $hasrecord ($dbid) </p>

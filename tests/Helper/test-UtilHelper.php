@@ -185,6 +185,39 @@ class UtilHelperTest extends WP_UnitTestCase {
 	}
 
 	/*
+	 * replaceFileBase / hasSameExtension
+	 */
+
+	/** [ file name, old base, new base, expected ] */
+	public function fileBaseReplacements(): array {
+		return array(
+			'main file'                    => array( 'photo.jpg', 'photo', 'beach', 'beach.jpg' ),
+			'scaled'                       => array( 'photo-scaled.jpg', 'photo', 'beach', 'beach-scaled.jpg' ),
+			'base equals extension'        => array( 'jpg.jpg', 'jpg', 'php', 'php.jpg' ),
+			'base is part of extension'    => array( 'pg.jpg', 'pg', 'php', 'php.jpg' ),
+			'webp, base equals extension'  => array( 'webp.webp', 'webp', 'php', 'php.webp' ),
+			'webp with double extension'   => array( 'webp.jpg.webp', 'webp', 'php', 'php.jpg.webp' ),
+			'base occurs in size suffix'   => array( '1-150x150.jpg', '1', 'beach', 'beach-150x150.jpg' ),
+			'new base contains old base'   => array( 'photo-150x150.jpg', 'photo', 'my-photo', 'my-photo-150x150.jpg' ),
+			'name does not start with it'  => array( 'my-photo.jpg', 'photo', 'beach', 'my-photo.jpg' ),
+			'empty old base'               => array( '.jpg', '', 'beach', '.jpg' ),
+			'null old base'                => array( 'photo.jpg', null, 'beach', 'photo.jpg' ),
+		);
+	}
+
+	/** @dataProvider fileBaseReplacements */
+	public function test_replaceFileBase_replaces_only_the_leading_base( $fileName, $oldBase, $newBase, $expected ) {
+		$this->assertSame( $expected, UtilHelper::replaceFileBase( $fileName, $oldBase, $newBase ) );
+	}
+
+	public function test_hasSameExtension_compares_the_last_extension_case_insensitively() {
+		$this->assertTrue( UtilHelper::hasSameExtension( 'photo.JPG', '/uploads/beach.jpg' ) );
+		$this->assertFalse( UtilHelper::hasSameExtension( 'photo.jpg', 'photo.php' ) );
+		$this->assertFalse( UtilHelper::hasSameExtension( 'photo.jpg', 'photo.jpg.php' ) );
+		$this->assertFalse( UtilHelper::hasSameExtension( 'photo', 'photo.php' ) );
+	}
+
+	/*
 	 * shortPixelIsPluginActive
 	 */
 

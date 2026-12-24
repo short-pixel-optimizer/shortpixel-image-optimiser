@@ -170,7 +170,13 @@ test.describe('Custom Media', () => {
 			expect(dialog.message()).toMatch(/Remove this folder from Custom Media/i);
 			void dialog.accept();
 		});
+		// Removing the last folder makes the plugin reload the page. Wait for that
+		// reload and its worker: a navigation that cuts the worker file off is
+		// reported as a page error by WebKit.
+		const reloaded = page.waitForEvent('load');
+		const workerLoaded = page.waitForEvent('requestfinished', (r) => /shortpixel-worker\.js/.test(r.url()));
 		await custom.clickFolderAction(folderId, /Remove folder/);
+		await Promise.all([reloaded, workerLoaded]);
 		await expect(custom.folderRow(folderId)).toHaveCount(0, { timeout: 30_000 });
 
 		// Server truth: the row is gone from the listing after a reload too.

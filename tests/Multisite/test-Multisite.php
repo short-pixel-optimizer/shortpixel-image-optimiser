@@ -863,22 +863,14 @@ class MultisiteTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins a known defect: with the network override enabled, the bulk page
-	 * still saves its choices (WebP, AVIF, thumbnails, background mode, AI
-	 * options) to the per-site option, while every read of these settings
-	 * returns the network value. The user's selection is silently ignored:
-	 * here WebP is ticked for the bulk run, the site option records it, and
-	 * the plugin still reads "no WebP" from the network.
-	 * @todo In AjaxController::applyBulkSelection() and the bulk page: with
-	 *       the override enabled, show these options locked to the network
-	 *       values and skip the per-site write, or mark the bulk keys
-	 *       `site_only` in SettingsModel so each site keeps its own choice.
-	 * When fixed, this test fails; flip it: the value the bulk request saves
-	 * and the value the plugin reads are the same (both true when the keys
-	 * become site-scoped; nothing written per site when the options are
-	 * locked).
+	 * With the network override enabled, the bulk options (WebP, AVIF,
+	 * thumbnails, background mode, AI options) read the network value, so
+	 * the bulk page shows them locked and the bulk request does not write
+	 * them to the per-site option. A selection that reaches the server
+	 * anyway (here WebP ticked) changes nothing: the site option stays
+	 * untouched and the plugin keeps reading the network value.
 	 */
-	public function test_bulk_selection_is_saved_per_site_but_read_from_the_network_pinned_for_deferred_fix() {
+	public function test_bulk_selection_does_not_write_network_overridden_settings_per_site() {
 		update_site_option(
 			'spio_wpmu',
 			array(
@@ -889,6 +881,7 @@ class MultisiteTest extends SPIO_IntegrationTestCase {
 		$this->resetPluginSingletons();
 
 		$this->assertTrue( \wpSPIO()->settings()->isNetworkOverrideEnabled(), 'Sentinel: the override is on.' );
+		$this->assertTrue( \wpSPIO()->settings()->isNetworkOverridden( 'createWebp' ), 'createWebp is dictated by the network, so the bulk page shows it locked.' );
 		$site_before = get_option( 'spio_settings', array() );
 		$this->assertFalse( isset( $site_before['createWebp'] ) && true === $site_before['createWebp'], 'Sentinel: the site option does not hold createWebp=true before the bulk request.' );
 
@@ -915,36 +908,103 @@ class MultisiteTest extends SPIO_IntegrationTestCase {
 		}
 		$this->assertTrue( $result->status, 'Sentinel: the bulk selection request succeeded.' );
 
-		// Same request: the bulk run that follows reads the setting here.
-		$this->assertFalse( \wpSPIO()->settings()->createWebp, 'Pinned: fixed? The bulk run reads the WebP choice the user just made — flip this pin.' );
+		// Same request: the bulk run that follows reads the network value.
+		$this->assertFalse( \wpSPIO()->settings()->createWebp, 'The bulk run reads the network WebP value.' );
 
 		\wpSPIO()->settings()->onShutdown();
 		$this->resetPluginSingletons();
 
-		// SENTINEL: the selection was written to the per-site option.
-		$site_after = get_option( 'spio_settings' );
-		$this->assertIsArray( $site_after, 'Sentinel: the site option exists after the request.' );
-		$this->assertTrue( $site_after['createWebp'] ?? null, 'Sentinel: the bulk request saved createWebp=true for this site.' );
+		// Nothing was written per site for the overridden setting.
+		$site_after = get_option( 'spio_settings', array() );
+		$this->assertFalse( isset( $site_after['createWebp'] ), 'The bulk request must not write a network-overridden setting to the site option.' );
 
-		// THE PIN: the next page load reads the network value, not the saved one.
-		$this->assertFalse( \wpSPIO()->settings()->createWebp, 'Pinned: fixed? The saved and the read value are the same — flip this pin.' );
+		// The next page load reads the same network value.
+		$this->assertFalse( \wpSPIO()->settings()->createWebp, 'The next page load reads the network WebP value.' );
 	}
 
 	/**
-	 * Pins a known defect: a fresh install removes EXIF by default
-	 * (InstallHelper::activatePlugin() writes exif=0 when the site has no
-	 * settings yet), but the value goes to the per-site option. With the
-	 * network override enabled the site reads the network value, and a
-	 * network that holds no `exif` key answers the model default (1, keep
-	 * EXIF). A new site of such a network keeps EXIF, unlike a new
-	 * single-site install.
-	 * @todo In InstallHelper::activatePlugin(): apply the fresh-install EXIF
-	 *       default at network level as well (store exif=0 in the network
-	 *       option when it holds no `exif` key yet), so the network settings
-	 *       form and the overridden sites start from "remove EXIF".
-	 * When fixed, this test fails; flip it: the new site reads exif 0.
+	 * With the network override enabled, the selection panel of the bulk
+	 * page shows every option the network dictates as disabled, with a note
+	 * that the network administrator sets them: thumbnails, the three AI
+	 * options, WebP, AVIF and background mode. A switch left enabled would
+	 * let the user make a choice that is never saved.
 	 */
-	public function test_fresh_install_exif_default_is_masked_by_network_override_pinned_for_deferred_fix() {
+	public function test_bulk_selection_panel_shows_network_overridden_options_locked() {
+		update_site_option(
+			'spio_wpmu',
+			array(
+				'network_settings_override_enabled' => true,
+				// Thumbnails off: only then the panel offers the thumbnails switch.
+				'processThumbnails'                 => false,
+				// AI on: only then the panel offers the AI options.
+				'enable_ai'                         => true,
+			)
+		);
+		$this->resetPluginSingletons();
+
+		$settings = \wpSPIO()->settings();
+		$this->assertTrue( $settings->isNetworkOverrideEnabled(), 'Sentinel: the override is on.' );
+		$this->assertFalse( (bool) $settings->processThumbnails, 'Sentinel: thumbnail processing reads off from the network.' );
+		$this->assertTrue( (bool) $settings->enable_ai, 'Sentinel: AI reads on from the network.' );
+
+		$ref        = new ReflectionClass( \ShortPixel\Controller\View\BulkViewController::class );
+		$controller = $ref->newInstanceWithoutConstructor();
+
+		$viewProp = new ReflectionProperty( \ShortPixel\ViewController::class, 'view' );
+		$viewProp->setAccessible( true );
+		$approxMethod = $ref->getMethod( 'getApproxData' );
+		$approxMethod->setAccessible( true );
+		$view          = new \stdClass();
+		$view->notices = null;
+		$view->data    = null;
+		$view->approx  = $approxMethod->invoke( $controller );
+		$viewProp->setValue( $controller, $view );
+
+		$level = ob_get_level();
+		ob_start();
+		try {
+			$controller->loadView( 'bulk/part-selection', false );
+			$html = (string) ob_get_contents();
+		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
+		}
+
+		$this->assertStringContainsString( 'data-action="CreateBulk"', $html, 'Sentinel: the panel rendered to its last button.' );
+
+		$locked = array(
+			'thumbnails_checkbox',
+			'autoai_checkbox',
+			'aipreserve_checkbox',
+			'ai_content_replace_select',
+			'webp_checkbox',
+			'avif_checkbox',
+			'background_checkbox',
+		);
+		foreach ( $locked as $id ) {
+			$this->assertSame( 1, preg_match( '/<(?:input|select)\b[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $match ), "Sentinel: the panel holds one input or select with id $id." );
+			$this->assertMatchesRegularExpression( '/\sdisabled[\s>\/]/', $match[0], "$id is dictated by the network and must be shown disabled." );
+		}
+
+		// The media and custom switches are not settings: they stay usable.
+		foreach ( array( 'media_checkbox', 'custom_checkbox' ) as $id ) {
+			$this->assertSame( 1, preg_match( '/<input\b[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $match ), "Sentinel: the panel holds one input with id $id." );
+			$this->assertStringNotContainsString( 'disabled', $match[0], "$id is not a network setting and must stay enabled." );
+		}
+
+		$this->assertSame( 3, substr_count( $html, 'class="network-locked"' ), 'Each of the three option groups (thumbnails, AI, WebP/AVIF/background) carries the network note.' );
+	}
+
+	/**
+	 * A fresh install removes EXIF by default
+	 * (InstallHelper::activatePlugin() writes exif=0 when the site has no
+	 * settings yet). With the network override enabled the site reads the
+	 * network value, so the install stores the same default in the network
+	 * option when that holds no `exif` key: a new site of such a network
+	 * removes EXIF, like a new single-site install.
+	 */
+	public function test_fresh_install_exif_default_applies_under_network_override() {
 		update_site_option( 'spio_wpmu', array( 'network_settings_override_enabled' => true ) );
 
 		$blog_id = (int) self::factory()->blog->create();
@@ -964,8 +1024,43 @@ class MultisiteTest extends SPIO_IntegrationTestCase {
 		$this->assertIsArray( $stored, 'Sentinel: the install stored the site settings.' );
 		$this->assertSame( 0, $stored['exif'] ?? null, 'Sentinel: the fresh install stored exif=0 (remove EXIF) for the site.' );
 
-		// THE PIN: the site reads the network default instead.
-		$this->assertSame( 1, \wpSPIO()->settings()->exif, 'Pinned: fixed? The new site reads exif 0 — flip this pin.' );
+		$network = get_site_option( 'spio_wpmu' );
+		$this->assertSame( 0, $network['exif'] ?? null, 'The fresh install stores exif=0 in the network option when it holds no exif key.' );
+		$this->assertTrue( $network['network_settings_override_enabled'] ?? null, 'The other network settings are kept.' );
+
+		$this->assertSame( 0, \wpSPIO()->settings()->exif, 'The new site reads exif 0 (remove EXIF) through the network override.' );
+
+		$this->leaveSubsite();
+	}
+
+	/**
+	 * The fresh-install EXIF default only fills an empty network option: an
+	 * `exif` value the network admin saved (here 1, keep EXIF) is kept, and
+	 * the overridden new site reads it.
+	 */
+	public function test_fresh_install_keeps_network_exif_choice() {
+		update_site_option(
+			'spio_wpmu',
+			array(
+				'network_settings_override_enabled' => true,
+				'exif'                              => 1,
+			)
+		);
+
+		$blog_id = (int) self::factory()->blog->create();
+		switch_to_blog( $blog_id );
+		delete_option( 'spio_settings' );
+		$this->resetPluginSingletons();
+
+		$this->assertFalse( get_option( 'spio_settings', false ), 'Sentinel: the new site has no settings yet, so this is a fresh install.' );
+
+		InstallHelper::activatePlugin();
+		\wpSPIO()->settings()->onShutdown();
+		$this->resetPluginSingletons();
+
+		$network = get_site_option( 'spio_wpmu' );
+		$this->assertSame( 1, $network['exif'] ?? null, 'The network admin\'s exif choice must not be replaced by the fresh-install default.' );
+		$this->assertSame( 1, \wpSPIO()->settings()->exif, 'The new site reads the network exif choice.' );
 
 		$this->leaveSubsite();
 	}

@@ -95,6 +95,19 @@ class AccessModelTest extends WP_UnitTestCase {
 		$this->assertSame( 'manage_options', $caps['quota-warning'] );
 	}
 
+	/** Restricting the rename leaves the other image actions alone. */
+	public function test_image_rename_can_be_restricted_on_its_own() {
+		$this->assertSame( 'edit_posts', $this->getPrivate( new AccessModel(), 'caps' )['image_rename'] );
+
+		add_filter( 'shortpixel/init/permissions', function ( $caps ) {
+			$caps['image_rename'] = 'edit_others_posts';
+			return $caps;
+		} );
+		$caps = $this->getPrivate( new AccessModel(), 'caps' );
+		$this->assertSame( 'edit_others_posts', $caps['image_rename'] );
+		$this->assertSame( 'edit_posts', $caps['is_author'] );
+	}
+
 	/*
 	 * getCap — known slug returns mapped cap; unknown returns the default.
 	 */

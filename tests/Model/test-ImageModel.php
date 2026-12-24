@@ -451,8 +451,9 @@ class ImageModelTest extends WP_UnitTestCase {
 		// Sentinel: the null-initialisation branch at lines 301-308 sets
 		// both to false. Regression that skipped the init would leave
 		// them null, and the assertion would fail with null !== false.
-		$this->assertFalse( $this->getProtected( $model2, 'width' ) );
-		$this->assertFalse( $this->getProtected( $model2, 'height' ) );
+		// Human:  This test changed, because false set is removed, and remains null upon not set. 
+		$this->assertNull( $this->getProtected( $model2, 'width' ) );
+		$this->assertNull( $this->getProtected( $model2, 'height' ) );
 	}
 
 	/*

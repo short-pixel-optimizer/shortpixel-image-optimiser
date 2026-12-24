@@ -130,7 +130,8 @@ class ShortPixelPlugin {
 	 *      here short-circuit the whole plugin. Hook at priority < 5.
 	 *   4. Instantiate `FrontController` (front-end asset delivery hooks),
 	 *      `AdminController` (singleton — most admin behaviour lives here),
-	 *      and `AdminNoticesController` (admin_notices dispatcher).
+	 *      and, on admin requests only, `AdminNoticesController`
+	 *      (admin_notices dispatcher).
 	 *   5. Wire ajax hooks now (they don't need `init`).
 	 *   6. Boot the WP-CLI controller when `WP_CLI` is defined.
 	 *   7. Schedule `init`, `initHooks`, `admin_init` for the WP action hooks
@@ -160,7 +161,12 @@ class ShortPixelPlugin {
 
 		$front        = new Controller\FrontController(); // init front checkers
 		$admin        = Controller\AdminController::getInstance();
-		$adminNotices = Controller\AdminNoticesController::getInstance(); // Hook in the admin notices.
+		// Admin requests only: building the controller reads the notices option,
+		// and admin_notices never fires elsewhere. Code that adds a notice from
+		// another context creates the instance itself through getInstance().
+		if ( is_admin() ) {
+			Controller\AdminNoticesController::getInstance(); // Hook in the admin notices.
+		}
 
 		// Abilities API integration (WP 6.9+). Hooks on abilities_api_init, silent no-op on older WP
 		Controller\Abilities\AbilitiesController::getInstance();
@@ -196,20 +202,13 @@ class ShortPixelPlugin {
 	 * ready — loading it earlier causes a fatal on multisite. The
 	 * matching block in wp-shortpixel.php is commented out.
 	 *
-	 * The log path is set here, on `init`. The logger builds the "Logfile"
-	 * link of its debug box (shown with `SHORTPIXEL_DEBUG` in the URL) later,
-	 * on `admin_footer`, so the link points at this path.
-	 *
-	 * @todo On multisite the path is not set for a debug request: the
-	 *       logger decides on `wp_loaded` (after `init`) whether the
-	 *       `SHORTPIXEL_DEBUG` request parameter counts, so debugIsActive()
-	 *       is still false here and setLogPath() is skipped. The logger then
-	 *       writes to its fallback file in the uploads directory of the
-	 *       current site (`ShortPixel.log`) instead of
-	 *       `ShortpixelBackups/shortpixel_log`, and the debug box links to
-	 *       that file. Suggested fix: call setLogPath() without the
-	 *       debugIsActive() check; an inactive logger only remembers the
-	 *       path and creates no file.
+	 * The log path is set here, on `init`, on every request outside WP-CLI,
+	 * also when debugging is not active: an inactive logger only remembers
+	 * the path and creates no file. On multisite the logger decides on
+	 * `wp_loaded` (after `init`) whether the `SHORTPIXEL_DEBUG` request
+	 * parameter counts, so the path has to be known before that. The logger
+	 * builds the "Logfile" link of its debug box (shown with
+	 * `SHORTPIXEL_DEBUG` in the URL) later, on `admin_footer`, for this path.
 	 *
 	 * @return void
 	 */
@@ -223,10 +222,7 @@ class ShortPixelPlugin {
 		if (false === defined( 'WP_CLI' ) || false === \WP_CLI)
 		{
 			$log = \ShortPixel\ShortPixelLogger\ShortPixelLogger::getInstance();
-			if (\ShortPixel\ShortPixelLogger\ShortPixelLogger::debugIsActive() )
-			{
-				$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/shortpixel_log");
-			}
+			$log->setLogPath(SHORTPIXEL_BACKUP_FOLDER . "/log/shortpixel-current");
 		}
 
 		$access = AccessModel::getInstance();
@@ -443,6 +439,11 @@ class ShortPixelPlugin {
 		add_filter('wp_get_attachment_url', array($admin, 'checkPlaceHolder'), 10, 2);
 
 		add_filter('rest_post_dispatch', [$admin, 'checkRestMedia'],10, 3);
+
+		// Uploads with sizes created in the browser: the upload hooks below wait for the finalize request.
+		add_action('rest_after_insert_attachment', [$admin, 'markBrowserUpload'], 10, 3);
+		add_filter('rest_request_before_callbacks', [$admin, 'markBrowserFinalize'], 10, 3);
+		add_filter('rest_request_after_callbacks', [$admin, 'clearBrowserUploadMarks'], 10, 3);
 
 		/** When automagically process images when uploaded is on */
 		if ( $this->env()->is_autoprocess ) {

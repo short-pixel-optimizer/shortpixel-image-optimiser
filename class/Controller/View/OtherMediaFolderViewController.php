@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\View;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -77,9 +78,9 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
     $this->orderby = ( ! empty( $_GET['orderby'] ) ) ? $this->filterAllowedOrderBy(sanitize_text_field(wp_unslash($_GET['orderby']))) : 'id';
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
-    $this->order = ( ! empty($_GET['order'] ) ) ? sanitize_text_field( wp_unslash($_GET['order'])) : 'desc'; // If no order, default to asc
+    $this->order = ( ! empty($_GET['order'])  && 'asc' == $_GET['order'] ) ? 'asc' : 'desc'; // If asc, or default to desc
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
-    $this->search =  (isset($_GET["s"]) && strlen($_GET["s"]) > 0)  ? sanitize_text_field( wp_unslash($_GET['s'])) : false;
+    $this->search =  (isset($_GET["s"]) && is_string($_GET['s']) && strlen($_GET["s"]) > 0)  ? sanitize_text_field( wp_unslash($_GET['s'])) : false;
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended  -- This is not a form
     $this->show_hidden = isset($_GET['show_hidden']) ? sanitize_text_field(wp_unslash($_GET['show_hidden'])) : false;
 
@@ -566,7 +567,7 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
         $total = $this->total_items;
         $per_page = $this->items_per_page;
 
-        $pages = ceil($total / $per_page);
+        $pages = (int) ceil($total / $per_page);
 
         if ($pages <= 1)
           return false; // no pages.
@@ -608,7 +609,7 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
          $output = '<form method="GET" action="'. esc_attr($url) . '">';
          foreach($page_args as $arg => $val)
          {
-            $output .= sprintf('<input type="hidden" name="%s" value="%s">', $arg, $val);
+            $output .= sprintf('<input type="hidden" name="%s" value="%s">', esc_attr($arg), esc_attr($val) );
          }
          $output .= '<span class="displaying-num">'. sprintf(esc_html(_n('%d folder', '%d folders', $this->total_items, 'shortpixel-image-optimiser')), $this->total_items) . '</span>';
 
@@ -638,7 +639,7 @@ class OtherMediaFolderViewController extends \ShortPixel\ViewController
               "%s<input class='current-page' id='current-page-selector' type='text' name='paged' value='%s' size='%d' aria-describedby='table-paging' /><span class='tablenav-paging-text'>",
               '<label for="current-page-selector" class="screen-reader-text">' . esc_html__( 'Current Page', 'shortpixel-image-optimiser' ) . '</label>',
               $current,
-              strlen( $pages )
+              strlen( (string) $pages )
           );
 
           $html_total_pages = sprintf( "<span class='total-pages'>%s</span>", number_format_i18n( $pages ) );

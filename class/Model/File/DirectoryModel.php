@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\File;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -46,7 +47,8 @@ class DirectoryModel extends \ShortPixel\Model
       $fs = \wpSPIO()->filesystem();
 
       // Test if path actually has someting, otherwise just bail.
-      if (strlen(trim($path ?? '')) == 0)
+      $path = (string) $path; // false (failed realpath) and null both mean 'no path'.
+      if (strlen(trim($path)) == 0)
       {
         $this->path = ''; // prevent various PHP string-function errors
          return false;
@@ -333,7 +335,6 @@ class DirectoryModel extends \ShortPixel\Model
 
         Log::addInfo('Directory does not exists. Try to create recursive ' . $this->path . ' with '  . $permission);
 
-
         try {
           $result = @mkdir($this->path, $permission , true);
         }
@@ -582,6 +583,13 @@ class DirectoryModel extends \ShortPixel\Model
   }
 
   /** Check if this dir is a subfolder
+  *
+  * The paths are first compared as given, so a folder reached through a
+  * symlink inside the parent still counts as below it. When that fails, the
+  * resolved paths are compared, so that a symlink above or at the parent
+  * (an uploads folder linked to a shared folder) does not hide that the
+  * folders are nested on disk.
+  *
   * @param DirectoryModel The directoryObject that is tested as the parent */
   public function isSubFolderOf(DirectoryModel $dir)
   {
@@ -594,7 +602,61 @@ class DirectoryModel extends \ShortPixel\Model
     {
       return true;
     }
-    return false;
+
+    return $this->isResolvedSubFolderOf($dir);
+  }
+
+  /**
+   * Checks if this dir lies below the given dir on disk: both paths are
+   * compared with every symlink resolved. Use this, not isSubFolderOf(),
+   * where the answer must follow the real location, as when deleting.
+   *
+   * @param DirectoryModel $dir The directory that is tested as the parent.
+   * @return bool
+   */
+  private function isResolvedSubFolderOf(DirectoryModel $dir)
+  {
+    $self = $this->getResolvedPath();
+    $base = $dir->getResolvedPath();
+
+    if ('' === $self || '' === $base || $self === $base)
+      return false;
+
+    return (strpos($self, $base) === 0);
+  }
+
+  /**
+   * Returns the path with every symlink resolved, with trailing slash.
+   *
+   * A path that does not exist (yet) is resolved up to its deepest existing
+   * folder, and the rest is appended. Virtual (URL), stream-wrapper and
+   * relative paths are returned as they are: resolving them would walk to
+   * the PHP working directory.
+   *
+   * @return string
+   */
+  private function getResolvedPath()
+  {
+    $path = $this->getPath();
+    if ('' === $path || $this->is_virtual() || false !== strpos($path, '://') || ! path_is_absolute($path))
+      return $path;
+
+    $path = untrailingslashit($path);
+    $tail = '';
+    while (false === ($real = realpath($path)))
+    {
+      $pos = strrpos($path, '/');
+      $parent = (false === $pos) ? '' : substr($path, 0, $pos);
+      // Nothing on this path exists down to the root (or a drive root): keep it as it is.
+      if ('' === $parent || ':' === substr($parent, -1))
+        return $this->getPath();
+
+      // strrpos, not basename(): basename fails on non-latin folder names.
+      $tail = substr($path, $pos) . $tail;
+      $path = $parent;
+    }
+
+    return trailingslashit(UtilHelper::spNormalizePath($real . $tail));
   }
 
   /**
@@ -712,12 +774,10 @@ class DirectoryModel extends \ShortPixel\Model
    * directory itself is only removed once it is empty, so a refused part of
    * the tree is left in place without a PHP warning.
    *
-   * @todo The uploads guard compares the unresolved uploads path of
-   *       wp_upload_dir() with resolved paths (getSubDirectories() uses
-   *       realpath). When the uploads folder or a folder above it is a
-   *       symlink, every subfolder fails the guard: the files directly in
-   *       the directory are removed, the subfolders and the directory
-   *       itself stay. Suggested fix: compare resolved paths on both sides.
+   * Both guards compare resolved paths (isResolvedSubFolderOf()), so that a
+   * symlinked uploads folder works, and a directory that is itself reached
+   * through a link pointing out of uploads is refused before anything in it
+   * is removed.
    *
    * @return bool True when the directory is gone.
    */
@@ -728,7 +788,7 @@ class DirectoryModel extends \ShortPixel\Model
 
        // This is a security measure to prevent unintended wipes.
        $wpdir = \wpSPIO()->filesystem()->getWPUploadBase();
-       if (! $this->isSubFolderOf($wpdir))
+       if (! $this->isResolvedSubFolderOf($wpdir))
         return false;
 
        $this->removeLinks();
@@ -746,7 +806,7 @@ class DirectoryModel extends \ShortPixel\Model
        {
          foreach($subdirs as $subdir)
          {
-            if (! $subdir->isSubFolderOf($this))
+            if (! $subdir->isResolvedSubFolderOf($this))
             {
                Log::addWarn('Recursive delete: not entering a folder outside ' . $this->getPath(), $subdir->getPath());
                continue;

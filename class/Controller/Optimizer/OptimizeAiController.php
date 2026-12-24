@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Controller\Optimizer;
 
 if (! defined('ABSPATH')) {
@@ -16,6 +16,8 @@ use ShortPixel\Controller\Queue\Queue;
 use ShortPixel\Controller\Queue\QueueItems as QueueItems;
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\External\Offload\Offloader;
+use ShortPixel\Helper\UtilHelper;
+use ShortPixel\Model\AccessModel;
 use ShortPixel\Model\AiDataModel;
 use ShortPixel\Model\Queue\QueueItemResult;
 use ShortPixel\Replacer\Replacer2;
@@ -778,7 +780,9 @@ class OptimizeAiController extends OptimizerBase
      * URL: an image placed in post content or in page-builder data. Drafts,
      * scheduled and private posts are not counted.
      *   - New uploads: the add_attachment hook records the id and
-     *     handleAiImageUploadHook() queues it with recent_upload=true;
+     *     handleAiImageUploadHook() queues it with recent_upload=true (an
+     *     upload whose sizes are created in the browser is queued with the
+     *     flag by its finalize request, see AdminController::markBrowserFinalize());
      *     requestAltAction() / retrieveAltAction() carry the flag to
      *     HandleSuccess(), so a new upload is renamed without the check.
      *   - Bulk and Media Library AI runs: no flag, so the check runs and an
@@ -797,7 +801,7 @@ class OptimizeAiController extends OptimizerBase
      * @param QueueItem $qItem       The queue item providing the image model.
      * @param string    $newFileBase New filename base (without extension) from the AI.
      * @param array     $args        Optional: dry_run (bool), imageThreshold (int), url (string), recent_upload (bool).
-     * @return bool True if it made it to the end of the replace functions; false on an unsupported virtual offloader, duplicate item, usage-guard block, filename conflict, a declined virtual rename, a dry-run, or when no file was copied (see the offloader @todo above for when true is returned although nothing was renamed).
+     * @return bool True if it made it to the end of the replace functions; false on an unsupported virtual offloader, duplicate item, usage-guard block, a target file whose extension would differ from its source, filename conflict (also when a file does not start with the old base, so its target is the file itself), a declined virtual rename, a dry-run, or when no file was copied (see the offloader @todo above for when true is returned although nothing was renamed).
      */
     protected function replaceFiles($qItem, $newFileBase, $args = []): bool
     {
@@ -896,17 +900,13 @@ class OptimizeAiController extends OptimizerBase
             $baseFileObj = $files['files'][$imageModel->getImageKey('main')];
         }
 
-        $source_url = $url;
+        $source_url = (string) $url;
         $base_filename = $baseFileObj->getFileBase();
 
-        $base_url = parse_url($url, PHP_URL_PATH);
+        $base_url = (string) parse_url((string) $url, PHP_URL_PATH);
         $base_url = trailingslashit(dirname($base_url));
 
-        $target_filename = str_replace(
-            $base_filename,
-            $newFileBase,
-            basename($source_url)
-        );
+        $target_filename = UtilHelper::replaceFileBase(basename($source_url), $base_filename, $newFileBase);
         $target_url = str_replace(basename($source_url), $target_filename, $source_url);
 
         $searchArray = $replaceArray = $sourceFiles = $targetFiles = [];
@@ -916,8 +916,7 @@ class OptimizeAiController extends OptimizerBase
 
             $sourceFiles[$key] = $thumbObj;
 
-            // The Str replace leaves the extension intact here.
-            $filename = str_replace($base_filename, $newFileBase, $thumbObj->getFileName());
+            $filename = UtilHelper::replaceFileBase($thumbObj->getFileName(), $base_filename, $newFileBase);
             $replaceArray[$key] = $base_url . $filename;
             $targetFiles[$key] = $thumbObj->getFileDir() . $filename;
         }
@@ -927,7 +926,7 @@ class OptimizeAiController extends OptimizerBase
                 $searchArray['webp_' . $key] = $base_url . $fileObj->getFileName();
                 $sourceFiles['webp_' . $key] = $fileObj;
 
-                $webp_filename = str_replace($base_filename, $newFileBase, $fileObj->getFileName());
+                $webp_filename = UtilHelper::replaceFileBase($fileObj->getFileName(), $base_filename, $newFileBase);
                 $replaceArray['webp_' . $key] = $base_url . $webp_filename;
 
                 $targetFiles['webp_' . $key] =  $fileObj->getFileDir() . $webp_filename;
@@ -945,7 +944,7 @@ class OptimizeAiController extends OptimizerBase
                 $searchArray['avif_' . $key] = $base_url . $fileObj->getFileName();
                 $sourceFiles['avif_' . $key] = $fileObj;
 
-                $avif_filename = str_replace($base_filename, $newFileBase, $fileObj->getFileName());
+                $avif_filename = UtilHelper::replaceFileBase($fileObj->getFileName(), $base_filename, $newFileBase);
                 $replaceArray['avif_' . $key] = $base_url . $avif_filename;
                 $targetFiles['avif_' . $key] =  $fileObj->getFileDir() . $avif_filename;
 
@@ -958,9 +957,20 @@ class OptimizeAiController extends OptimizerBase
 
         $targetFileObjs = []; // if we have to check them all anyhow, store it for moving / deleting. 
         foreach ($targetFiles as $key => $target_path) {
+            // A rename may never change the extension. Checked for every file before anything is copied, locally or remote.
+            if (false === UtilHelper::hasSameExtension($sourceFiles[$key]->getFileName(), $target_path)) {
+                Log::addWarn('Replace files would change the file extension and didnt run', $target_path);
+                return false;
+            }
+
             $targetFileObj = $fs->getFile($target_path);
             if ($targetFileObj->exists()) {
-                Log::addWarn('Replace files found filename conflict and didnt run', $targetFileObj->getFullPath());
+                if ($newFileBase !== $base_filename && basename($target_path) === $sourceFiles[$key]->getFileName()) {
+                    // The new name equals the old one, so the conflict is the file itself.
+                    Log::addWarn('Replace files didnt run, file does not start with the base name "' . $base_filename . '"', $targetFileObj->getFullPath());
+                } else {
+                    Log::addWarn('Replace files found filename conflict and didnt run', $targetFileObj->getFullPath());
+                }
                 return false;
             }
 
@@ -1265,8 +1275,8 @@ class OptimizeAiController extends OptimizerBase
                 $attached_file = $metadata['file'];
             }
 
-            $filebase = trailingslashit(pathinfo($attached_file, PATHINFO_DIRNAME));
-            $new_attached_file = $filebase . $this->replaceFileBaseInPath(basename($attached_file), $old_file, $new_file);
+            $filebase = trailingslashit(pathinfo((string) $attached_file, PATHINFO_DIRNAME));
+            $new_attached_file = $filebase . $this->replaceFileBaseInPath(basename((string) $attached_file), $old_file, $new_file);
 
             if (true === $dry_run) {
                 Log::addInfo('Dry Run - would update attached file with ' . $new_attached_file);
@@ -1310,8 +1320,8 @@ class OptimizeAiController extends OptimizerBase
     /**
      * Replace a filename base in a path or basename.
      *
-     * Only the basename is rewritten, so a directory segment that contains
-     * the old base is left alone. WPML siblings receive the item's new values
+     * Only the start of the basename is rewritten, so a directory segment, size
+     * suffix or extension that contains the old base is left alone. WPML siblings receive the item's new values
      * directly (see replaceMetaData()), so no path is renamed twice even
      * though WPML core syncs the original's new _wp_attached_file to its
      * translations as soon as it is written.
@@ -1324,11 +1334,7 @@ class OptimizeAiController extends OptimizerBase
     protected function replaceFileBaseInPath($filename, $old_file, $new_file)
     {
         $basename = basename($filename);
-        $name = pathinfo($basename, PATHINFO_FILENAME);
-        $new_name_pattern = '/^' . preg_quote($new_file, '/') . '(?:-scaled)?(?:-\\d+x\\d+)?$/';
-
-
-        $renamed = str_replace($old_file, $new_file, $basename);
+        $renamed = UtilHelper::replaceFileBase($basename, $old_file, $new_file);
         if ($basename !== $filename) {
             return trailingslashit(pathinfo($filename, PATHINFO_DIRNAME)) . $renamed;
         }
@@ -1356,9 +1362,14 @@ class OptimizeAiController extends OptimizerBase
      *     replaceImageAttributes() but this method is defensively re-checked.
      *
      * Caption branch only runs when the alt was ALSO replaced
-     * (`$do_replace` is already true) — a caption-only signal never triggers
-     * a tag rebuild, avoiding lossy DOM roundtrips that alter surrounding
-     * whitespace / order without any user-visible payload.
+     * (`$do_replace` is already true) — a caption-only signal never changes
+     * a tag.
+     *
+     * What is written: only the alt attribute, set in the original tag with
+     * WP_HTML_Tag_Processor; every other attribute stays as the author wrote
+     * it, which matters because the save bypasses kses. A match that is not
+     * a complete tag is skipped. On WordPress before 6.2, which has no tag
+     * processor, the tag is rebuilt with FrontImage::buildImage() instead.
      *
      * Int values in aiData (F_STATUS_PREVENTOVERRIDE / EXCLUDESETTING) mean
      * "no generated text" and never replace anything.
@@ -1425,6 +1436,7 @@ class OptimizeAiController extends OptimizerBase
                 $matches = $this->fetchImageMatches($content);
                 $sources = [];
                 $replaces = [];
+                $replaced_content = []; 
 
                 $image_filebase = ($imageModel->isScaled()) ? $imageModel->getOriginalFile()->getFileBase() : $imageModel->getFileBase();
 
@@ -1442,7 +1454,7 @@ class OptimizeAiController extends OptimizerBase
                     // compare the basename with an anchored regex that allows
                     // typical thumbnail suffixes.
                     $path = parse_url($src, PHP_URL_PATH);
-                    $basename = basename($path);
+                    $basename = basename((string) $path);
                     $ext = preg_quote($imageModel->getExtension(), '/');
                     $pattern = '/^' . preg_quote($image_filebase, '/') . '(-\d+x\d+|-scaled)?\.' . $ext . '$/i';
                     if (preg_match($pattern, $basename) !== 1) {
@@ -1467,7 +1479,7 @@ class OptimizeAiController extends OptimizerBase
                             $do_replace = true;
                             $replaced_content['alt'] = $aiData['alt'];
                         } elseif ($contentReplace === 'missing') {
-                            if (trim($frontImage->alt) == trim($prevAlt)) {
+                            if (trim((string) $frontImage->alt) == trim((string) $prevAlt)) {
                                 $frontImage->alt = $aiData['alt'];
                                 $do_replace = true;
                                 $replaced_content['alt'] = $aiData['alt'];
@@ -1502,18 +1514,32 @@ class OptimizeAiController extends OptimizerBase
                     }
 
                     if (true === $do_replace) {
+                        // The save bypasses kses: change only the alt, the rest of the tag stays as the author wrote it.
+                        if (class_exists('\WP_HTML_Tag_Processor')) {
+                            $tag = new \WP_HTML_Tag_Processor($match);
+                            if (false === $tag->next_tag()) {
+                                continue; // Not a complete tag, e.g. cut off at a > in an attribute.
+                            }
+                            $tag->set_attribute('alt', (string) $frontImage->alt);
+                            $replacement = $tag->get_updated_html();
+                        } else { // WordPress before 6.2
+                            $replacement = $frontImage->buildImage();
+                        }
+
                         $sources[] = $match;
-                        $replaces[] = $frontImage->buildImage();
+                        $replaces[] = $replacement;
                     }
                 }
 
                 if (count($sources) > 0 && count($replaces) > 0) {
                     Log::addInfo('Running Ai Replace : ', [$aiData, $sources, $replaces]);
                     $content = $replacer2->replaceContent($content, $sources, $replaces, false, true);
-                    $replacer2->Updater()->updatePost($post_id, $content);
+                    $replacer2->Updater()->updatePost($post_id, $content, ['bypass_kses' => true]);
 
-
-                    $result_replaced_content[$post_id] = $replaced_content;
+                    if (isset($replaced_content) && count($replaced_content) > 0)
+                    {
+                        $result_replaced_content[$post_id] = $replaced_content;
+                    }
 
                 }
             } // foreach 
@@ -1689,6 +1715,7 @@ class OptimizeAiController extends OptimizerBase
      * offloader can handle it. part-aitext.php renders the "File Name" field and
      * its "Change Filename" button solely under that flag, so unsupported
      * offloaders never show a control whose rename replaceFiles() would refuse.
+     * It is false as well for a user without the 'image_rename' permission.
      *
      * @param QueueItem $qItem The queue item for the target attachment.
      * @return array Associative array with keys: snippet, generated, original, current, action, item_id, labels.
@@ -1731,6 +1758,12 @@ class OptimizeAiController extends OptimizerBase
         if (true === $imageModel->is_virtual())
         {
             $is_renameable = $this->isVirtualSupported();
+        }
+
+        // Don't offer a rename the AJAX action would refuse.
+        if (false === AccessModel::getInstance()->userIsAllowed('image_rename'))
+        {
+            $is_renameable = false;
         }
 
         $view = new ViewController();

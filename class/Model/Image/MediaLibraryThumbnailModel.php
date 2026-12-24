@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Model\Image;
 
@@ -40,8 +41,6 @@ class MediaLibraryThumbnailModel extends \ShortPixel\Model\Image\ImageModel
 	/** @var bool True when this instance is a retina (@2x) variant. */
 	protected $is_retina = false;
 
-	/** @var int The parent attachment ID. */
-	protected $id;
 
 	/** @var string Size name of the thumbnail in WordPress terms; may be 'original' for the unscaled companion. */
 	protected $size;
@@ -69,7 +68,7 @@ class MediaLibraryThumbnailModel extends \ShortPixel\Model\Image\ImageModel
 
 		parent::__construct($path);
 		$this->image_meta = new ImageThumbnailMeta();
-		$this->id = $id;
+		$this->id = (int) $id;
 		$this->imageType = self::IMAGE_TYPE_THUMB;
 		$this->size = $size;
 	}
@@ -330,7 +329,7 @@ class MediaLibraryThumbnailModel extends \ShortPixel\Model\Image\ImageModel
 				if (strpos($url, $this->getFileName()) === false) {
 					// Taken from image_get_intermediate_size if somebody still messes with the filters.
 					$mainurl = wp_get_attachment_url($this->id);
-					$url = path_join(dirname($mainurl), $this->getFileName());
+					$url = path_join(dirname((string) $mainurl), $this->getFileName());
 				}
 			} else {
 				return false;

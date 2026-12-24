@@ -8,6 +8,9 @@
  *     $items_per_page.
  *   - The files screen option is not registered on the Folders tab, so the two
  *     tabs do not fight over the one `per_page` slot of the shared page hook.
+ *   - Constructor reads the order (asc/desc only) and the search (a string
+ *     only) from the request; the hidden fields of the pagination form are
+ *     escaped.
  *   - printBulkActions() — outputs the refresh and remove options that
  *     screen-custom.js BulkActionEvent() handles.
  *   - loadItems() — a page past the end (after removing the last folders of
@@ -169,6 +172,92 @@ class OtherMediaFolderViewControllerTest extends WP_UnitTestCase {
 		$c = new OtherMediaFolderViewController();
 
 		$this->assertSame( 20, $this->getProtected( $c, 'items_per_page' ) );
+	}
+
+	// -----------------------------------------------------------------
+	// Constructor — order and search from the request
+	// -----------------------------------------------------------------
+
+	public function test_constructor_defaults_order_to_desc_and_accepts_asc() {
+		$c = new OtherMediaFolderViewController();
+		$this->assertSame( 'desc', $this->getProtected( $c, 'order' ) );
+
+		$_GET['order'] = 'asc';
+		$c             = new OtherMediaFolderViewController();
+		$this->assertSame( 'asc', $this->getProtected( $c, 'order' ) );
+	}
+
+	/**
+	 * The order ends up in the column heading links and in the hidden
+	 * fields of the pagination form, so only the two known directions are
+	 * accepted: anything else falls back to the default.
+	 *
+	 * @dataProvider provideOrderValuesThatAreNotADirection
+	 */
+	public function test_constructor_falls_back_to_desc_for_an_order_that_is_not_a_direction( $order ) {
+		$_GET['order'] = $order;
+
+		$c = new OtherMediaFolderViewController();
+
+		$this->assertSame( 'desc', $this->getProtected( $c, 'order' ) );
+	}
+
+	public function provideOrderValuesThatAreNotADirection(): array {
+		return array(
+			'attribute breakout' => array( 'asc" onmouseover="alert(1)' ),
+			'sql fragment'       => array( 'asc; DROP TABLE wp_posts' ),
+			'unknown word'       => array( 'sideways' ),
+			'array'              => array( array( 'asc' ) ),
+		);
+	}
+
+	public function test_constructor_captures_search_string_from_GET() {
+		$_GET['s'] = 'uploads';
+
+		$c = new OtherMediaFolderViewController();
+
+		$this->assertSame( 'uploads', $this->getProtected( $c, 'search' ) );
+	}
+
+	/**
+	 * A request can send `s` as an array (`?s[]=x`). That is not a search:
+	 * the page must load as if no search was entered.
+	 */
+	public function test_constructor_sets_search_to_false_when_s_is_not_a_string() {
+		$_GET['s'] = array( 'uploads' );
+
+		$c = new OtherMediaFolderViewController();
+
+		$this->assertFalse( $this->getProtected( $c, 'search' ) );
+	}
+
+	// -----------------------------------------------------------------
+	// getPagination — hidden fields of the form
+	// -----------------------------------------------------------------
+
+	/**
+	 * The pagination form repeats the current search, order and orderby as
+	 * hidden fields. The search text comes from the request and may hold a
+	 * quote, which must not be able to close the value attribute.
+	 */
+	public function test_getPagination_escapes_the_search_text_in_its_hidden_field() {
+		$_GET['s'] = 'x" onmouseover="alert(1)';
+		$c         = new OtherMediaFolderViewController();
+
+		foreach ( array( 'total_items' => 60, 'items_per_page' => 20, 'currentPage' => 2 ) as $prop => $value ) {
+			$p = new ReflectionProperty( $c, $prop );
+			$p->setAccessible( true );
+			$p->setValue( $c, $value );
+		}
+
+		$m = new ReflectionMethod( $c, 'getPagination' );
+		$m->setAccessible( true );
+		$result = $m->invoke( $c );
+
+		$this->assertIsString( $result );
+		$this->assertStringContainsString( '<input type="hidden" name="part" value="folders">', $result, 'Sentinel: the page arguments are printed as hidden fields.' );
+		$this->assertStringContainsString( '<input type="hidden" name="s" value="x&quot; onmouseover=&quot;alert(1)">', $result );
+		$this->assertStringNotContainsString( 'value="x" onmouseover="alert(1)"', $result );
 	}
 
 	// -----------------------------------------------------------------

@@ -537,8 +537,74 @@ class FrontendRewriteSafetyTest extends SPIO_IntegrationTestCase {
 		}
 	}
 
+	/** The attributes of the first <img> in a fragment, as a parser reads them: name => value. */
+	private function imgAttributes( string $html ): array {
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$dom->loadHTML( '<html><body>' . $html . '</body></html>' );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+
+		$img = $dom->getElementsByTagName( 'img' )->item( 0 );
+		$this->assertNotNull( $img, 'The fragment holds an <img>.' );
+
+		$attributes = array();
+		foreach ( $img->attributes as $attribute ) {
+			$attributes[ $attribute->nodeName ] = $attribute->nodeValue;
+		}
+		return $attributes;
+	}
+
 	/**
-	 * The byte-level rule behind the test above: whatever the markup, the
+	 * CDN delivery changes no other attribute than the one the image address
+	 * was read from. The address is read from the parsed tag, where entities
+	 * are decoded: a src that starts with an encoded quote (`&quot;/pic.jpg`)
+	 * decodes to `"/pic.jpg`, and the only place the raw tag holds that text
+	 * is the opening quote of the alt followed by the same path. Written over
+	 * that, the CDN address would end the alt early and turn the rest of its
+	 * text into attributes.
+	 */
+	public function test_cdn_delivery_changes_only_the_attribute_the_address_came_from() {
+		$alt     = '/pic.jpg is a holiday picture';
+		$control = '<p><img src="/pic.jpg" alt="A holiday picture" class="wide"></p>';
+		$html    = '<p><img src="&quot;/pic.jpg" alt="' . $alt . '" class="wide"></p>';
+
+		// SENTINELS: the stored tag has three attributes, and a plain tag keeps its alt.
+		$this->assertSame( array( 'src', 'alt', 'class' ), array_keys( $this->imgAttributes( $html ) ), 'Sentinel: the stored tag has src, alt and class.' );
+		$this->assertSame( $alt, $this->imgAttributes( $html )['alt'], 'Sentinel: the stored alt is the whole text.' );
+		$controlOut = $this->cdnRewrite( $control );
+		$this->assertStringContainsString( 'cdn.example.com/spio/', $controlOut, 'Sentinel: CDN delivery rewrites a plain image address.' );
+		$this->assertSame( 'A holiday picture', $this->imgAttributes( $controlOut )['alt'], 'Sentinel: the alt of a plain tag is not touched.' );
+
+		$output = $this->cdnRewrite( $html );
+		$after  = $this->imgAttributes( $output );
+
+		// SENTINEL: the src attribute itself was not rewritten.
+		$this->assertStringContainsString( 'src="&quot;/pic.jpg"', $output, 'Sentinel: the src is still as stored.' );
+
+		$this->assertStringContainsString( 'alt="' . $alt . '"', $output, 'The alt attribute is unchanged.' );
+		$this->assertSame( $alt, $after['alt'] ?? null, 'A parser reads the whole alt text.' );
+		$this->assertSame( array( 'src', 'alt', 'class' ), array_keys( $after ), 'The tag has no attribute the stored tag does not have.' );
+	}
+
+	/**
+	 * Lazy-load and gallery scripts read the image address from attributes of
+	 * their own; those get the CDN address too, text attributes do not. An
+	 * encoded quote in such an attribute stays encoded.
+	 */
+	public function test_cdn_delivery_rewrites_the_address_in_lazy_load_and_gallery_attributes() {
+		$format = '<p><img src="%1$s" data-src="%1$s" data-lazy-src="%1$s" lazy-src="%1$s" data-large_image="%1$s" data-set="{&quot;full&quot;:&quot;%1$s&quot;}" alt="/pic.jpg x=1" title="/pic.jpg"></p>';
+		$html   = sprintf( $format, '/pic.jpg' );
+
+		$output = $this->cdnRewrite( $html );
+		$cdn    = $this->imgAttributes( $output )['src'];
+
+		$this->assertStringStartsWith( 'https://cdn.example.com/spio/', $cdn, 'Sentinel: the src is rewritten.' );
+		$this->assertSame( sprintf( $format, $cdn ), $output );
+	}
+
+	/**
+	 * The byte-level rule behind test_quotes_that_delimit_an_attribute_are_kept(): whatever the markup, the
 	 * inline-style step leaves every character that steers an HTML parser
 	 * (quotes, angle brackets, equals signs, whitespace) exactly where it
 	 * was, in the same order. Inputs are random runs of the pieces attacks

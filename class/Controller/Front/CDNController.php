@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 
 namespace ShortPixel\Controller\Front;
 
@@ -93,9 +94,11 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	 * @todo The exclusion of URLs that are already CDN URLs is a literal match
 	 *       of the configured CDN domain, `https://` included, against the URL
 	 *       as it stands in the page. A protocol-relative or `http://` URL, a
-	 *       host in other letter case, a URL with escaped slashes (markup
-	 *       inside a script) and a URL of a previously configured CDN domain
-	 *       are not matched and get a second CDN prefix. Suggested fix:
+	 *       host in other letter case, a URL with escaped slashes in a
+	 *       single-quoted or unquoted attribute (markup inside a script; with
+	 *       escaped double quotes the address holds a quote and is skipped,
+	 *       see extractImageMatches()) and a URL of a previously configured
+	 *       CDN domain are not matched and get a second CDN prefix. Suggested fix:
 	 *       recognise a CDN URL from the cleaned, parsed URL — the CDN host
 	 *       in any scheme and letter case, or a path that starts with the CDN
 	 *       path and argument block (`/spio/ret_…`).
@@ -219,7 +222,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 
 		if ('cssjs' == $purge)
 		{
-			$settings->cdn_purge_version = substr(time(), -4, 4); 
+			$settings->cdn_purge_version = substr((string) time(), -4, 4); 
 
 			$result['message'] = __('CDN and JS cache purged', 'shortpixel-image-optimiser');
 		}
@@ -238,7 +241,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 			else
 			{
 				$response = isset($remote_post['body']) ? json_decode($remote_post['body']) : []; 
-				if (property_exists($response, 'Status') && $response->Status == 2 )
+				if (is_object($response) && property_exists($response, 'Status') && $response->Status == 2 )
 				{
 					 $result['message'] = __('Cache purged', 'shortpixel-image-optimiser');
 				}
@@ -287,7 +290,7 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 		}
 		else
 		{
-			$domain = $purge_domain . '/' . $action . '/' . $key  . '/' . trim($site_domain['host']) . '/' . trim($cdnHost);
+			$domain = $purge_domain . '/' . $action . '/' . $key  . '/' . trim((string) ($site_domain['host'] ?? '')) . '/' . trim($cdnHost);
 		}
 		
 
@@ -816,6 +819,10 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 	 * When $content_is_json is true, the raw tag string is unslashed before
 	 * parsing so that JSON escape sequences do not confuse FrontImage.
 	 *
+	 * An address that holds a quote, an angle bracket or whitespace once its
+	 * entities are decoded is skipped: searched in the raw tag, it could match
+	 * the delimiter of an attribute instead of an address.
+	 *
 	 * @param string[] $matches Flat array of raw <img>/<source> HTML strings.
 	 * @return \stdClass[] Array of replace-block objects with htmlMatch and imageId set.
 	 */
@@ -858,7 +865,9 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 			}
 		}
 
-		return $blockData;
+		return array_filter($blockData, function ($block) {
+			return 0 === preg_match('/["\'<>\s]/', $block->raw_url);
+		});
 	}
 
 
@@ -978,24 +987,38 @@ class CDNController extends \ShortPixel\Controller\Front\PageConverter
 
 	/** Do a regex replace on the found strings. Try to prevent it picking up relative paths / doubling the CDN path. 
 	 * 
+	 * Only the values of data- attributes and of attributes with src in their name are changed, so lazy-load and
+	 * gallery scripts get the same address as the src. Every attribute is matched as a whole, so an address in the
+	 * text of another one (alt, title) is passed over. The new address is escaped for use in an attribute.
+	 * 
 	 * @param mixed $content 
 	 * @param array $urls 
 	 * @param array $new_urls 
-	 * @return string|string[]|null 
+	 * @return string 
 	 */
 	protected function pregReplaceByString($content, $urls, $new_urls)
 	{
 		/* 
 		Pattern:  Negative lookback to / a-z and 0-9 ( URL components / not image closers ) - URL Match - Negative lookforward (same pattern)
 		*/
-		$count = 0;
 		$patterns = array_map(function ($url) {
 			return '/(?<!(\/|[a-z]|[0-9]))' . preg_quote($url, '/') . '(?!(\/|[a-z]|[0-9]))/mi'; 
 		}, $urls);
 
-		$content = preg_replace($patterns, $new_urls, $content);
+		$new_urls = array_map('esc_attr', $new_urls);
 
-		return $content;
+		// In JSON the quotes around a value are escaped, elsewhere a backslash is just part of an unquoted value.
+		$json_value = $this->content_is_json ? '\\\\"[^"\\\\]*+(?:\\\\[^"][^"\\\\]*+)*+\\\\"|' : '';
+		$attribute = '/([^\s"\'<>\/=\\\\]+)(\s*=\s*)(' . $json_value . '"[^"]*"|\'[^\']*\'|[^\s"\'>][^\s>]*)/';
+
+		$replaced = preg_replace_callback($attribute, function ($match) use ($patterns, $new_urls) {
+			if (1 !== preg_match('/^data-|src/i', $match[1])) {
+				return $match[0];
+			}
+			return $match[1] . $match[2] . (preg_replace($patterns, $new_urls, $match[3]) ?? $match[3]);
+		}, $content);
+
+		return $replaced ?? $content;
 	}
 
 	/** Preg replace the background URL on content.

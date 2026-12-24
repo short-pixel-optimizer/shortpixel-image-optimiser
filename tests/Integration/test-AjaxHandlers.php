@@ -417,6 +417,82 @@ class AjaxHandlersTest extends SPIO_AjaxTestCase {
 		$this->assertFalse( is_dir( SHORTPIXEL_BACKUP_FOLDER ), 'The backup folder must be gone' );
 	}
 
+	/**
+	 * A backup folder that cannot be removed is reported as a failure, not
+	 * as a success. Here the backup folder is a link out of uploads, which
+	 * recursiveDelete() refuses.
+	 */
+	public function test_remove_backup_reports_a_folder_that_is_not_removed() {
+		$this->_setRole( 'administrator' );
+
+		$aside = null;
+		if ( file_exists( SHORTPIXEL_BACKUP_FOLDER ) || is_link( SHORTPIXEL_BACKUP_FOLDER ) ) {
+			$aside = SHORTPIXEL_BACKUP_FOLDER . '-aside-' . uniqid();
+			$this->assertTrue( rename( SHORTPIXEL_BACKUP_FOLDER, $aside ), 'Sentinel: the existing backup folder is moved aside.' );
+		}
+		$outside = sys_get_temp_dir() . '/spio-backup-outside-' . uniqid();
+		mkdir( $outside . '/2020/01', 0755, true );
+		file_put_contents( $outside . '/2020/01/backup.jpg', 'x' );
+		$this->assertTrue( symlink( $outside, SHORTPIXEL_BACKUP_FOLDER ), 'Sentinel: the backup folder is a link out of uploads.' );
+
+		try {
+			$response = $this->doScreenAction(
+				'toolsRemoveBackup',
+				array(
+					'type'        => 'settings',
+					'tools-nonce' => wp_create_nonce( 'empty-backup' ),
+				)
+			);
+
+			$this->assertIsObject( $response );
+			$this->assertStringContainsString( 'could not be deleted', $response->settings->results );
+			$this->assertStringNotContainsString( 'have been removed', $response->settings->results );
+			$this->assertFileExists( $outside . '/2020/01/backup.jpg', 'The refused backups stay.' );
+		} finally {
+			unlink( SHORTPIXEL_BACKUP_FOLDER );
+			unlink( $outside . '/2020/01/backup.jpg' );
+			array_map( 'unlink', glob( $outside . '/*.log' ) ?: array() ); // log files the tool moves back into the backup folder
+			rmdir( $outside . '/2020/01' );
+			rmdir( $outside . '/2020' );
+			rmdir( $outside );
+			if ( null !== $aside ) {
+				rename( $aside, SHORTPIXEL_BACKUP_FOLDER );
+			}
+		}
+	}
+
+	/** No backup folder means there is nothing to remove: that is a success. */
+	public function test_remove_backup_without_a_backup_folder_reports_success() {
+		$this->_setRole( 'administrator' );
+
+		$aside = null;
+		if ( file_exists( SHORTPIXEL_BACKUP_FOLDER ) ) {
+			$aside = SHORTPIXEL_BACKUP_FOLDER . '-aside-' . uniqid();
+			$this->assertTrue( rename( SHORTPIXEL_BACKUP_FOLDER, $aside ), 'Sentinel: the existing backup folder is moved aside.' );
+		}
+
+		try {
+			$response = $this->doScreenAction(
+				'toolsRemoveBackup',
+				array(
+					'type'        => 'settings',
+					'tools-nonce' => wp_create_nonce( 'empty-backup' ),
+				)
+			);
+
+			$this->assertIsObject( $response );
+			$this->assertStringContainsString( 'have been removed', $response->settings->results );
+		} finally {
+			if ( null !== $aside ) {
+				if ( is_dir( SHORTPIXEL_BACKUP_FOLDER ) ) { // recreated by the tool, for log files only
+					array_map( 'unlink', glob( SHORTPIXEL_BACKUP_FOLDER . '/*.log' ) ?: array() );
+					rmdir( SHORTPIXEL_BACKUP_FOLDER );
+				}
+				rename( $aside, SHORTPIXEL_BACKUP_FOLDER );
+			}
+		}
+	}
+
 	// -------------------------------------------------------------------
 	// Non-image attachment optimize returns not-optimizable message
 	// -------------------------------------------------------------------

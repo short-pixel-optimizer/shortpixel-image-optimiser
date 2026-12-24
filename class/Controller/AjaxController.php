@@ -1,5 +1,5 @@
 <?php
-
+declare(strict_types=1);
 namespace ShortPixel\Controller;
 
 if (! defined('ABSPATH')) {
@@ -126,7 +126,7 @@ class AjaxController
 		$bulkSecret = $cacheControl->getItem('bulk-secret');
 
 		$secretKey = $bulkSecret->getValue();
-		if (is_null($secretKey) || strlen($secretKey) == 0 || $secretKey === 'null') {
+		if (is_null($secretKey) || strlen((string) $secretKey) == 0 || $secretKey === 'null') {
 			$secretKey = false;
 		}
 		return $secretKey;
@@ -251,7 +251,6 @@ class AjaxController
 		$json->status = true;
 
 		return $json;
-		// $this->send($json);
 	}
 
 	/**
@@ -314,6 +313,7 @@ class AjaxController
 		$json->message = __('Became processor', 'shortpixel-image-optimiser');
 		$json->status = true;
 		$this->send($json);
+		exit();
 	}
 
 	/**
@@ -352,9 +352,7 @@ class AjaxController
 		$json = new \stdClass;
 		foreach ($typeArray as $type) {
 			$json->$type = new \stdClass;
-			//      $json->$type->id = $id;  // This one is off because item_id belongs to results -> itemResult.
 			$json->$type->results = null;
-			//      $json->$type->is_error = false;
 			$json->status = false;
 		}
 
@@ -375,10 +373,11 @@ class AjaxController
 				$json = $this->getItemEditWarning($json, $data);
 				break;
 			case 'getComparerData':
-				$json = $this->getComparerData($json, $data);
+				// This function sends JSON by itself
+				$this->getComparerData($json, $data);
 				break;
 			case 'getItemView':
-				$json = $this->getItemView($json, $data);
+				$json = $this->getItemView();
 				break;
 			case 'markCompleted':
 				$json = $this->markCompleted($json, $data);
@@ -430,7 +429,8 @@ class AjaxController
 				break;
 			case 'startBulk':
 				$this->checkActionAccess($action, 'is_editor');
-				$json = $this->startBulk($json, $data);
+				// This sends JSON by itself.
+				$this->startBulk($json, $data);
 				break;
 			case 'startRestoreAll':
 				$this->checkActionAccess($action, 'is_admin_user');
@@ -493,7 +493,7 @@ class AjaxController
 				break;
 			case 'recheckActive':
 				$this->checkActionAccess($action, 'is_editor');
-				$json = $this->recheckActive($json, $data);
+				$this->recheckActive($json, $data);
 				break;
 			case 'settings/changemode':
 				$this->handleChangeMode($data);
@@ -939,11 +939,11 @@ class AjaxController
 	 *
 	 * @return \stdClass JSON response object.
 	 */
-	protected function optimizeItem()
+	protected function optimizeItem($json, $data)
 	{
 		$id = intval($_POST['id']);
 		$type = isset($_POST['type']) ? sanitize_text_field($_POST['type']) : 'media';
-		$compressionType = isset($_POST['compressionType']) ? sanitize_text_field($_POST['compressionType']) : false; 
+		$compressionType = isset($_POST['compressionType']) ? intval($_POST['compressionType']) : false; 
 		$flags = isset($_POST['flags']) ? sanitize_text_field($_POST['flags']) : false;
 
 		$mediaItem = $this->getMediaItem($id, $type);
@@ -957,8 +957,7 @@ class AjaxController
 		}
 
 		$control = new QueueController();
-		$json = new \stdClass;
-		$json->$type = new \stdClass;
+
 
 		$args = [];
 
@@ -1038,7 +1037,7 @@ class AjaxController
 		if ('import' === $action)
 		{
 			$importdata = (isset($_POST['importData'])) ? sanitize_text_field(trim($_POST['importData'])) : false; 
-			$importdata = stripslashes($importdata); 
+			$importdata = stripslashes((string) $importdata); 
 			$importdata = trim($importdata); 
 
 			if (false === $importdata || 0 == strlen($importdata))
@@ -1362,8 +1361,9 @@ class AjaxController
 	 *
 	 * Meant as a safeguard/manual override after an AI-generated rename (undo does
 	 * not revert filename changes), but also works standalone on attachments with
-	 * no AI data. Reads `$_POST['newFileName']`, loads the image model with an
-	 * access check, and delegates to OptimizeAiController::ajax_replaceFile().
+	 * no AI data. Requires the 'image_rename' permission (see AccessModel) and
+	 * edit rights on the image. Reads `$_POST['newFileName']`, loads the image
+	 * model, and delegates to OptimizeAiController::ajax_replaceFile().
 	 * It answers like the queue: the result
 	 * (is_done, is_error, message, item_id, apiName='ai') is in
 	 * $json->media->results[0] and the request's 'callback'
@@ -1390,6 +1390,8 @@ class AjaxController
 	{
 		$id = $data['id'];
 		$type = $data['type'];	
+
+		$this->checkActionAccess('media/replaceFileName', 'image_rename');
 
 		$imageModel = $this->getMediaItem($id, $type);
 		$this->checkImageAccess($imageModel);
@@ -1736,7 +1738,10 @@ class AjaxController
 	 * - `aiPreserve`        string  (Optional) Boolean string; preserve existing AI data.
 	 *
 	 * Side effects: updates `createWebp`, `createAvif`, `doBackgroundProcess`,
-	 * `autoAIBulk`, `aiPreserve`, and optionally `processThumbnails` settings.
+	 * `autoAIBulk`, `aiPreserve`, `ai_content_replace` and optionally
+	 * `processThumbnails` settings. A setting the multisite network override
+	 * dictates is not written: the bulk page shows it locked, and a per-site
+	 * value would never be read.
 	 * Calls `BulkController::finishBulk()` for queues that are toggled off.
 	 *
 	 * Returns:
@@ -1744,13 +1749,6 @@ class AjaxController
 	 * - `$json->custom->stats` object  Updated custom queue statistics.
 	 * - `$json->total`         object  Aggregate totals.
 	 * - `$json->status`        bool    true.
-	 *
-	 * @todo On multisite with the network settings override enabled, the
-	 *       settings written here go to the per-site option while every read
-	 *       returns the network value, so the bulk selection is silently
-	 *       ignored. Show these options locked to the network values and
-	 *       skip the write, or mark the bulk keys `site_only` in
-	 *       SettingsModel.
 	 *
 	 * @param \stdClass $json JSON accumulator object.
 	 * @param array     $data Dispatch data array (unused).
@@ -1771,24 +1769,36 @@ class AjaxController
 		// Optional three-state content replacement mode for bulk runs.
 		$ai_content_replace = isset($_POST['ai_content_replace']) ? sanitize_text_field($_POST['ai_content_replace']) : null;
 
+		$selection = [
+			'createWebp' => $doWebp,
+			'createAvif' => $doAvif,
+			'doBackgroundProcess' => $backgroundProcess,
+			'autoAIBulk' => $doAi,
+		];
+
 		// Can be hidden
 		if (isset($_POST['thumbsActive'])) {
-			$doThumbs = filter_var(sanitize_text_field($_POST['thumbsActive']), FILTER_VALIDATE_BOOLEAN);
-			\wpSPIO()->settings()->processThumbnails = $doThumbs;
+			$selection['processThumbnails'] = filter_var(sanitize_text_field($_POST['thumbsActive']), FILTER_VALIDATE_BOOLEAN);
 		}
-
-		\wpSPIO()->settings()->createWebp = $doWebp;
-		\wpSPIO()->settings()->createAvif = $doAvif;
-		\wpSPIO()->settings()->doBackgroundProcess = $backgroundProcess;
-		\wpSPIO()->settings()->autoAIBulk = $doAi;
 
 		if (false === is_null($aiPreserve))
 		{
-			\wpSPIO()->settings()->aiPreserve = $aiPreserve;
+			$selection['aiPreserve'] = $aiPreserve;
 		}
 
 		if (! is_null($ai_content_replace) && in_array($ai_content_replace, ['none','missing','overwrite'], true)) {
-			\wpSPIO()->settings()->ai_content_replace = $ai_content_replace;
+			$selection['ai_content_replace'] = $ai_content_replace;
+		}
+
+		$settings = \wpSPIO()->settings();
+		foreach ($selection as $name => $value)
+		{
+			// The network value is what every read returns; the bulk page shows these locked.
+			if (true === $settings->isNetworkOverridden($name))
+			{
+				continue;
+			}
+			$settings->{$name} = $value;
 		}
 
 		$bulkControl = BulkController::getInstance();
@@ -2189,7 +2199,7 @@ class AjaxController
 	{
 		$id = get_transient('spio_settings_ai_example_id');
 
-		$attach_id = null; 
+		$attach_id = $generated = $original = null; 
 		if (false === $id || ! is_numeric($id))
 		{
 			$item = AiDataModel::getMostRecent();
@@ -2200,6 +2210,7 @@ class AjaxController
 		}
 		else
 		{
+			$id = (int) $id; // Transients come back from the options table as strings.
 			$item = AiDataModel::getModelByAttachment($id);
 			$attach_id = $id; 
 		}
@@ -2684,7 +2695,7 @@ class AjaxController
 
 		$settings = \wpSPIO()->settings();
 
-		$sendback = wp_get_referer();
+		$sendback = (string) wp_get_referer();
 		// sanitize the referring webpage location
 		$sendback = preg_replace('|[^a-z0-9-~+_.?#=&;,/:]|i', '', $sendback);
 
@@ -2992,11 +3003,16 @@ class AjaxController
 			$fs->moveLogFiles(); 
 
 			$dir = \wpSPIO()->filesystem()->getDirectory(SHORTPIXEL_BACKUP_FOLDER);
-			$dir->recursiveDelete(); 
+			// A missing backup folder holds no backups, but recursiveDelete() answers false for it.
+			$removed = (! $dir->exists() || true === $dir->recursiveDelete());
 
 			$fs->moveLogFiles(['to_temp' => false]);
 
-			$json->settings->results = __('The backups have been removed. You can close the window', 'shortpixel-image-optimiser');
+			if (true === $removed) {
+				$json->settings->results = __('The backups have been removed. You can close the window', 'shortpixel-image-optimiser');
+			} else {
+				$json->settings->results = __('Some backups could not be deleted. Please check the folder permissions and the log.', 'shortpixel-image-optimiser');
+			}
 		} else {
 			$json->settings->results = __('Error: Invalid Nonce in empty backups', 'shortpixel-image-optimiser');
 		}

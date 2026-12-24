@@ -3,7 +3,7 @@
  *
  * An administrator who adds `SHORTPIXEL_DEBUG` to an admin URL switches
  * logging on for that page load; the logger then prints a small draggable
- * box in the admin footer with a link to the log file. Support asks users
+ * box in the admin footer with a link that shows the log. Support asks users
  * to open pages this way, so the box must render cleanly: the template is
  * included from `admin_footer`, enqueues jQuery UI draggable itself and
  * must not print PHP notices into the page.
@@ -52,22 +52,44 @@ test.describe('Logger debug box', () => {
 	});
 
 	/**
-	 * The "Logfile" link of the box opens the plugin's log file
-	 * (uploads/ShortpixelBackups/shortpixel_log). The logger builds the link
-	 * when the box is printed, after ShortPixelPlugin::init() has set the
-	 * log path. It is a plain link: browsers do not follow links to the
-	 * `view-source:` scheme.
+	 * The "Logfile" link opens the log through the `ShortPixel-log` AJAX action
+	 * with the key of the log. Only an administrator with the right key can
+	 * read it, and the log file itself (a guarded PHP file in
+	 * uploads/ShortpixelBackups/log) shows nothing when requested directly.
 	 */
-	test('the Logfile link of the debug box points at the log file', async ({ page }) => {
+	test('the Logfile link shows the log to an administrator only', async ({ page, playwright }) => {
 		await page.goto(adminUrls.mediaList + '&SHORTPIXEL_DEBUG=4');
 
 		const link = page.locator(BOX).locator('a', { hasText: 'Logfile' });
 		// SENTINEL: the box and its link are there.
 		await expect(link).toHaveCount(1);
 
-		const href = await link.getAttribute('href');
-		expect(href, 'the link is a plain http(s) URL of the log file').toMatch(/^https?:\/\/.+\/ShortpixelBackups\/shortpixel_log$/);
-		expect(href, 'no view-source: prefix').not.toContain('view-source:');
+		const href = (await link.getAttribute('href'))!;
+		expect(href, 'a plain http(s) URL of the AJAX action, with a key').toMatch(
+			/^https?:\/\/.+\/wp-admin\/admin-ajax\.php\?action=ShortPixel-log&key=[a-f0-9]{32}&/,
+		);
+
+		const log = await page.request.get(href);
+		expect(log.status()).toBe(200);
+		expect(log.headers()['content-type']).toContain('text/plain');
+		const text = await log.text();
+		expect(text, 'the log has entries').toMatch(/\[ \d{4}-\d\d-\d\d /);
+		expect(text, 'the exit() guard is not part of the output').not.toContain('<?php');
+
+		const wrongKey = await page.request.get(href.replace(/key=[a-f0-9]{32}/, 'key=' + '0'.repeat(32)));
+		expect(wrongKey.status(), 'a wrong key is refused').toBe(403);
+
+		// A visitor: same link, no login.
+		const visitor = await playwright.request.newContext({ storageState: { cookies: [], origins: [] } });
+		const refused = await visitor.get(href);
+		expect(refused.ok(), 'the link does not work without a login').toBe(false);
+		expect(await refused.text()).not.toMatch(/\[ \d{4}-\d\d-\d\d /);
+
+		for (const file of ['shortpixel-current.php', 'shortpixel-current-key.php']) {
+			const direct = await visitor.get(new URL('/wp-content/uploads/ShortpixelBackups/log/' + file, href).href);
+			expect(direct.ok() ? await direct.text() : '', `${file} shows nothing`).toBe('');
+		}
+		await visitor.dispose();
 	});
 
 	test('without SHORTPIXEL_DEBUG the box is not printed', async ({ page }) => {

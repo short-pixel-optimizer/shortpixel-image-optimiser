@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\File;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -23,10 +24,10 @@ class FileModel extends \ShortPixel\Model
 {
 
   // File info
-  protected $fullpath = null;
-  protected $rawfullpath = null;
-  protected $filename = null; // filename + extension
-  protected $filebase = null; // filename without extension
+  protected ?string $fullpath = null;
+  protected ?string $rawfullpath = null;
+  protected ?string $filename = null; // filename + extension
+  protected ?string $filebase = null; // filename without extension
   protected $directory = null;
   protected $extension = null;
   protected $mime = null;
@@ -40,6 +41,7 @@ class FileModel extends \ShortPixel\Model
   protected $is_readable = null;
   protected $is_file = null;
   protected $is_virtual = false;
+  protected $is_streamwrapper = null; // Path on a local stream wrapper (vip://), see is_streamwrapper().
   protected $is_restricted = null;
   protected $virtual_status = null;
 
@@ -61,6 +63,11 @@ class FileModel extends \ShortPixel\Model
   /** Creates a file model object. FileModel files don't need to exist on FileSystem */
   public function __construct($path)
   {
+		// WordPress path functions return false for missing files (e.g. the original of a non-image attachment).
+		if (false === $path)
+		{
+			$path = '';
+		}
 		$this->rawfullpath = $path;
 
 		if (is_null($path))
@@ -135,6 +142,7 @@ class FileModel extends \ShortPixel\Model
       $this->is_file = null;
       $this->exists = null;
       $this->is_virtual = null;
+      $this->is_streamwrapper = null;
       $this->is_restricted = null;
 			$this->filesize = null;
 	    $this->permissions = null;
@@ -270,6 +278,28 @@ class FileModel extends \ShortPixel\Model
      return $this->is_virtual;
   }
 
+  /**
+   * Reports whether this file lives on a local stream wrapper, such as the
+   * uploads folder on WordPress VIP (`vip://wp-content/uploads`).
+   *
+   * Such a file is not virtual: it is handled as a file system path and the
+   * file functions run on it through the wrapper. A path on a remote wrapper
+   * (s3://, gs://, WP Offload Media's s3<region>://) is virtual instead and
+   * returns false here. See FileSystemController::isStreamWrapperPath().
+   *
+   * Informational (debug output); the file handling does not depend on it.
+   *
+   * @return bool
+   */
+  public function is_streamwrapper()
+  {
+     if (is_null($this->is_streamwrapper))
+     {
+       $this->is_streamwrapper = (false === $this->is_virtual() && \wpSPIO()->filesystem()->isStreamWrapperPath($this->getFullPath()));
+     }
+     return $this->is_streamwrapper;
+  }
+
   /* Function checks if path is actually a file. This can be used to check possible confusion if a directory path is given to filemodel */
   public function is_file()
   {
@@ -373,7 +403,7 @@ class FileModel extends \ShortPixel\Model
           return true; // assume without check, that extension says what it is.
         }
 
-        if (strpos($this->mime, 'image') !== false)
+        if (strpos((string) $this->mime, 'image') !== false)
             return true;
         else
           return false;
@@ -417,7 +447,7 @@ class FileModel extends \ShortPixel\Model
 		}
     elseif ($this->exists() && false === $this->is_virtual() )
 		{
-       $this->filesize = filesize($this->fullpath);
+       $this->filesize = (int) filesize($this->fullpath);
 			 return $this->filesize;
 		}
     elseif (true === $this->is_virtual())
@@ -692,7 +722,7 @@ class FileModel extends \ShortPixel\Model
 				if (false === $this->mime)
 				{
 					 $image_data = wp_check_filetype_and_ext($this->getFullPath(), $this->getFileName());
-					 if (is_array($image_data) && isset($image_data['type']) && strlen($image_data['type']) > 0)
+					 if (is_array($image_data) && isset($image_data['type']) && strlen((string) $image_data['type']) > 0)
 					 {
 						 $this->mime = $image_data['type'];
 					 }
@@ -728,6 +758,14 @@ class FileModel extends \ShortPixel\Model
       return false;
 
 		$path = UtilHelper::spNormalizePath($path);
+
+		// A path on a local stream wrapper (vip://) is absolute: the relative-path
+		// and open_basedir repairs below would rewrite it to a path off the wrapper.
+		if ($fs->isStreamWrapperPath($path))
+		{
+			 return apply_filters('shortpixel/filesystem/processFilePath', $path, $original_path);
+		}
+
 		$abspath = $fs->getWPAbsPath();
 
 
@@ -828,6 +866,15 @@ class FileModel extends \ShortPixel\Model
     {
        return $this->is_restricted;
     }
+
+    $restricted = false;
+
+      // open_basedir applies to plain files only; PHP does not check a path on a stream wrapper against it.
+      if (\wpSPIO()->filesystem()->isStreamWrapperPath($path))
+      {
+         $this->is_restricted = false;
+         return false;
+      }
 
       if (! is_null(self::$basedirs) && false === self::$basedirs)
       {
@@ -1019,9 +1066,10 @@ class FileModel extends \ShortPixel\Model
         /* Check if the last part of abspath and first part of path are overlapping.  This can happen at sites where the 
         app path is relative to root, but also included in the abspath ( ie /app/etc ) on bedrock installs. Try to remove the overlap */
         $overlap = null;
-        $maxOverlap = min(strlen($abspath), strlen($path));
+        $abspathString = (string) $abspath;
+        $maxOverlap = min(strlen($abspathString), strlen($path));
         for ($i = $maxOverlap; $i > 0; $i--) {
-            if (substr($abspath, -$i) === substr($path, 0, $i)) {
+            if (substr($abspathString, -$i) === substr($path, 0, $i)) {
                 $overlap = $i;
                 break;
             }
@@ -1029,7 +1077,7 @@ class FileModel extends \ShortPixel\Model
         // Combine paths, removing the overlap
         if ($overlap !== null && is_int($overlap))
         {
-          $fullpath = rtrim($abspath) . substr($path, $overlap);
+          $fullpath = rtrim($abspathString) . substr($path, $overlap);
         }
         else  // just glue then. 
         {
@@ -1145,6 +1193,7 @@ class FileModel extends \ShortPixel\Model
           'is_writable' => $this->is_writable(),
           'is_readable' => $this->is_readable(),
 					'is_virtual' => $this->is_virtual(),
+          'is_streamwrapper' => $this->is_streamwrapper(),
        ];
     }
 

@@ -104,7 +104,7 @@ class OptimizeControllerTest extends WP_UnitTestCase {
 			protected function preventNextTry( $reason = '' ) {}
 			public function isOptimizePrevented() { return false; }
 			public function resetPrevent() {}
-			public function isProcessable() { return $this->proc; }
+			public function isProcessable($strict = false) { return $this->proc; }
 			public function isUserExcluded() { return $this->excluded; }
 			public function getProcessableReason( $status = null ) { return $this->reason; }
 			public function cancelUserExclusions() { $this->proc = true; }

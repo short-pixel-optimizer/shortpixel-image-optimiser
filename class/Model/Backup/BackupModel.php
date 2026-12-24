@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Model\Backup;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -7,6 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\Helper\DownloadHelper;
+use ShortPixel\Helper\UtilHelper;
 use ShortPixel\Model\File\FileModel;
 use ShortPixel\Model\Image\ImageModel;
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
@@ -252,7 +254,7 @@ abstract class BackupModel
      *
      *   1. `replacementImageBase` set on convertMeta (conversion in progress):
      *      - main file → `<replaceBase>.<extension>`
-     *      - thumbnail → `str_replace(<mainFileBase>, <replaceBase>, <sourceFileName>)`
+     *      - thumbnail → `<sourceFileName>` with its leading `<mainFileBase>` replaced by `<replaceBase>`
      *   2. Only `fileFormat` set on convertMeta (post-conversion, no rename):
      *      - `<sourceFileBase>.<extension>` — swap the source's own extension for the original one
      *   3. Neither set (normal, non-converted flow):
@@ -300,7 +302,7 @@ abstract class BackupModel
                // $imageBase = $mainFile->getMeta()->convertMeta()->getReplacementImageBase(); 
                 //$extension = $mainFile->getMeta()->convertMeta()->getFileFormat();
 
-                if (false === is_null($replaceBase) && strlen(trim($replaceBase)) > 0)
+                if (false === is_null($replaceBase) && strlen(trim((string) $replaceBase)) > 0)
                 {
                    //  $imageBase = $sourceFile->getFileBase(); 
                    if ($is_main_file)
@@ -309,7 +311,7 @@ abstract class BackupModel
                     }
                     else
                     {
-                        $backupFileName = str_replace($mainFileBase, $replaceBase, $sourceFile->getFileName());
+                        $backupFileName = UtilHelper::replaceFileBase($sourceFile->getFileName(), $mainFileBase, $replaceBase);
                     }
                 }
                 elseif (false === is_null($extension) && strlen($extension) > 0)

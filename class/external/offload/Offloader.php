@@ -86,7 +86,35 @@ class Offloader
 		$bool = $this->checkVirtualLoaders();
 		if (true === $bool) {
 			self::$offload_instance = new VirtualFileSystem($this->offloadName);
+			add_filter('shortpixel/filesystem/remote_stream_schemes', array($this, 'addUploadsStreamScheme'));
 		}
+	}
+
+	/**
+	 * `shortpixel/filesystem/remote_stream_schemes` filter — mark the stream
+	 * wrapper of a detected offloader's uploads folder as remote.
+	 *
+	 * The offloaders keep the uploads on a stream wrapper (S3-Uploads:
+	 * `s3://bucket/uploads`). FileSystemController::isStreamWrapperPath()
+	 * already leaves wrappers registered with STREAM_IS_URL out; this covers
+	 * one registered without it, so its paths stay virtual files (answered by
+	 * VirtualFileSystem) and are never probed with file functions.
+	 *
+	 * @param string[] $schemes Schemes already marked remote.
+	 * @return string[] The schemes, plus the uploads folder's scheme when it is a stream.
+	 */
+	public function addUploadsStreamScheme($schemes)
+	{
+		$schemes = is_array($schemes) ? $schemes : array();
+		$uploads = wp_get_upload_dir();
+		$basedir = isset($uploads['basedir']) ? (string) $uploads['basedir'] : '';
+		$pos = strpos($basedir, '://');
+
+		if (false !== $pos && wp_is_stream($basedir)) {
+			$schemes[] = strtolower(substr($basedir, 0, $pos));
+		}
+
+		return $schemes;
 	}
 
 	/**

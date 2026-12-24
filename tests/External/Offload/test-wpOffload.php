@@ -729,6 +729,33 @@ class wpOffloadTest extends WP_UnitTestCase {
 		);
 	}
 
+	/** Provider keys and item metadata keep the extension when the file base equals it. */
+	public function test_rename_keeps_the_extension_of_provider_keys_when_the_file_base_equals_it() {
+		$requests = array();
+		$calls    = 0;
+		$item     = $this->stubItem(
+			array(
+				'__as3cf_primary' => array( 'source_file' => 'jpg.jpg', 'is_private' => false ),
+				'medium'          => array( 'source_file' => 'jpg-300x225.jpg', 'is_private' => false ),
+			)
+		);
+		$o = $this->offloadWithStubs( $item, $this->stubAs3cf( null, $requests, $calls ) );
+		$this->setPrivate( $o, 'itemClassName', SPIO_Test_As3cf_Media_Class_Stub::class );
+		$sources = array(
+			'main'   => new \ShortPixel\Model\File\FileModel( '/tmp/spio-offload-test/jpg.jpg' ),
+			'medium' => new \ShortPixel\Model\File\FileModel( '/tmp/spio-offload-test/jpg-300x225.jpg' ),
+		);
+
+		$this->assertTrue( $o->replaceFiles( false, $sources, $this->stubImageModel(), 'php' ), 'Sentinel: the stubbed provider rename must complete.' );
+
+		$this->assertSame(
+			array( 'wp-content/uploads/2026/09/php.jpg', 'wp-content/uploads/2026/09/php-300x225.jpg' ),
+			array_column( $requests, 'Key' )
+		);
+		$this->assertSame( 'php.jpg', $item->savedObjects['__as3cf_primary']['source_file'] ?? null );
+		$this->assertSame( 'php-300x225.jpg', $item->savedObjects['medium']['source_file'] ?? null );
+	}
+
 	public function test_wpml_duplicate_offload_item_metadata_tracks_shared_rename() {
 		$requests = array();
 		$calls    = 0;

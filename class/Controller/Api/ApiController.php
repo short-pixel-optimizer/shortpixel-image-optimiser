@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace ShortPixel\Controller\Api;
 
 if (!defined('ABSPATH')) {
@@ -73,8 +74,9 @@ class ApiController extends RequestManager
 	 * subsequent retries are blocking. On a terminal error the item is immediately
 	 * dumped from the remote cache via dumpMediaItem().
 	 *
-	 * Note: when the image model fails the processable check the method adds a failure
-	 * result but does NOT return early — execution continues to the URL check below.
+	 * When the image model fails the processable check (nothing left to process, or
+	 * optimization is prevented) the method adds a failure result and returns: no
+	 * request is sent for such an item.
 	 *
 	 * @param QueueItem $qItem Queue item containing the image model, URLs, and optimisation settings.
 	 * @return void
@@ -92,6 +94,7 @@ class ApiController extends RequestManager
 			} else {
 				$qItem->addResult($this->returnFailure(self::STATUS_FAIL, __('Item is not processable and not optimized', 'shortpixel-image-optimiser')));
 			}
+			return;
 		}
 
 		if (!is_array($qItem->data()->urls) || count($qItem->data()->urls) == 0) {

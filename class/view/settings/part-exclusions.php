@@ -142,7 +142,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 						 $newIndex = (is_array($excludeArray) && count($excludeArray) > 0) ? (count($excludeArray) -1) : 0;
 
                  echo "<ul class='exclude-list'>";
-								 echo '<input type="hidden" id="new-exclusion-index" name="new-index" value="' . $newIndex . '">';
+								 echo '<input type="hidden" id="new-exclusion-index" name="new-index" value="' . esc_attr($newIndex) . '">';
                  $i = 0;
 
                  foreach($excludeArray as $index => $option)
@@ -201,7 +201,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                      $class = '';
                      if (count($classes) > 0)
                      {
-                        $class = 'class="' . implode(' ', $classes) . '"';
+                        $class = 'class="' . esc_attr(implode(' ', $classes)) . '"';
                      }
 
 
@@ -214,7 +214,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                            $thumb = $view->allThumbSizes[$thumbName];
                            $thumbTitles[] = (isset($thumb['nice-name'])) ? $thumb['nice-name'] : $thumbName;
                         }
-                        $title = 'title="' . implode(', ', $thumbTitles) . '"';
+                        $title = 'title="' . esc_attr(implode(', ', $thumbTitles)) . '"';
                      }
 
                      printf($exclusion_format, $class, $title, $exclude_id, $option_code, $field_name, $value, $apply_name, '', '' );
@@ -341,7 +341,7 @@ if ( ! defined( 'ABSPATH' ) ) {
                                    $height = isset($data['height']) ? $data['height'] : '*';
 
                                    $name = isset($data['nice-name']) ? $data['nice-name'] : ucfirst($key);
-                                   $label = $name . " ( $width &times $height )";
+                                   $label = $name . " ( $width x $height )";
 
                                 printf('<span><label><input type="checkbox" name="thumbnail-select[]" value="%s" > %s </label></span>', esc_attr($key), esc_html($label));
                                } ?>
