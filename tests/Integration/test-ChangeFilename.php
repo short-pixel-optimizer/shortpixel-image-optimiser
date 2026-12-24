@@ -46,6 +46,7 @@
 use ShortPixel\Controller\AjaxController;
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\Controller\Optimizer\OptimizeAiController;
+use ShortPixel\Model\AccessModel;
 use ShortPixel\Model\Queue\QueueItem;
 
 class ChangeFilenameTest extends SPIO_AjaxTestCase {
@@ -711,6 +712,56 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$this->assertFalse( $this->renameResult( $response )->is_error );
 		$this->assertFileDoesNotExist( $original_file );
 		$this->assertFileExists( dirname( $original_file ) . '/' . $new_base . '.jpg' );
+	}
+
+	/** Drop the cached permissions, so the 'shortpixel/init/permissions' filter runs again. */
+	private function resetAccessModel(): void {
+		$prop = new ReflectionProperty( AccessModel::class, 'instance' );
+		$prop->setAccessible( true );
+		$prop->setValue( null, null );
+	}
+
+	/** The AI snippet of an attachment, which holds the rename field. */
+	private function aiSnippet( int $attachment_id ): string {
+		$queueItem = new QueueItem( array( 'imageModel' => $this->freshImageModel( $attachment_id ) ) );
+		return $queueItem->getApiController( 'requestAlt' )->getAltData( $queueItem )['snippet'];
+	}
+
+	/**
+	 * With 'image_rename' restricted to editors, an author can not rename an
+	 * own image and does not get the field; an editor still can.
+	 */
+	public function test_image_rename_permission_restricts_the_rename_and_hides_the_field() {
+		$this->_setRole( 'author' );
+		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
+		$this->purgeQueueTable();
+		$original_file = get_attached_file( $attachment_id );
+		$this->resetAccessModel();
+		$this->assertStringContainsString( 'name="filename_replace"', $this->aiSnippet( $attachment_id ), 'Sentinel: by default the author gets the field.' );
+
+		$restrict = function ( $caps ) {
+			$caps['image_rename'] = 'edit_others_posts';
+			return $caps;
+		};
+		add_filter( 'shortpixel/init/permissions', $restrict );
+		$this->resetAccessModel();
+
+		try {
+			$this->assertStringNotContainsString( 'name="filename_replace"', $this->aiSnippet( $attachment_id ), 'The author does not get the field.' );
+			$response = $this->doReplaceFileName( $attachment_id, 'author-rename' );
+			$this->assertIsObject( $response, 'Raw: ' . $this->lastRawResponse() );
+			$this->assertSame( AjaxController::NO_ACCESS, $response->error );
+			$this->assertFileExists( $original_file, 'The refused rename leaves the file in place.' );
+
+			$this->_setRole( 'editor' );
+			$this->assertStringContainsString( 'name="filename_replace"', $this->aiSnippet( $attachment_id ), 'The editor gets the field.' );
+			$response = $this->doReplaceFileName( $attachment_id, 'editor-rename-' . strtolower( wp_generate_password( 6, false ) ) );
+			$this->assertFalse( $this->renameResult( $response )->is_error );
+			$this->assertFileDoesNotExist( $original_file );
+		} finally {
+			remove_filter( 'shortpixel/init/permissions', $restrict );
+			$this->resetAccessModel();
+		}
 	}
 
 	// -------------------------------------------------------------------

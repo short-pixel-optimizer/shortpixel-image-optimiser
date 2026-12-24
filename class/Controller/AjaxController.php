@@ -1361,8 +1361,9 @@ class AjaxController
 	 *
 	 * Meant as a safeguard/manual override after an AI-generated rename (undo does
 	 * not revert filename changes), but also works standalone on attachments with
-	 * no AI data. Reads `$_POST['newFileName']`, loads the image model with an
-	 * access check, and delegates to OptimizeAiController::ajax_replaceFile().
+	 * no AI data. Requires the 'image_rename' permission (see AccessModel) and
+	 * edit rights on the image. Reads `$_POST['newFileName']`, loads the image
+	 * model, and delegates to OptimizeAiController::ajax_replaceFile().
 	 * It answers like the queue: the result
 	 * (is_done, is_error, message, item_id, apiName='ai') is in
 	 * $json->media->results[0] and the request's 'callback'
@@ -1389,6 +1390,8 @@ class AjaxController
 	{
 		$id = $data['id'];
 		$type = $data['type'];	
+
+		$this->checkActionAccess('media/replaceFileName', 'image_rename');
 
 		$imageModel = $this->getMediaItem($id, $type);
 		$this->checkImageAccess($imageModel);

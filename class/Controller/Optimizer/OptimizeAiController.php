@@ -17,6 +17,7 @@ use ShortPixel\Controller\Queue\QueueItems as QueueItems;
 use ShortPixel\Controller\Backup\BackupController;
 use ShortPixel\External\Offload\Offloader;
 use ShortPixel\Helper\UtilHelper;
+use ShortPixel\Model\AccessModel;
 use ShortPixel\Model\AiDataModel;
 use ShortPixel\Model\Queue\QueueItemResult;
 use ShortPixel\Replacer\Replacer2;
@@ -1695,6 +1696,7 @@ class OptimizeAiController extends OptimizerBase
      * offloader can handle it. part-aitext.php renders the "File Name" field and
      * its "Change Filename" button solely under that flag, so unsupported
      * offloaders never show a control whose rename replaceFiles() would refuse.
+     * It is false as well for a user without the 'image_rename' permission.
      *
      * @param QueueItem $qItem The queue item for the target attachment.
      * @return array Associative array with keys: snippet, generated, original, current, action, item_id, labels.
@@ -1737,6 +1739,12 @@ class OptimizeAiController extends OptimizerBase
         if (true === $imageModel->is_virtual())
         {
             $is_renameable = $this->isVirtualSupported();
+        }
+
+        // Don't offer a rename the AJAX action would refuse.
+        if (false === AccessModel::getInstance()->userIsAllowed('image_rename'))
+        {
+            $is_renameable = false;
         }
 
         $view = new ViewController();

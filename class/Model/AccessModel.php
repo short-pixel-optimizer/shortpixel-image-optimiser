@@ -66,6 +66,12 @@ class AccessModel
 	 * Applies the 'shortpixel/init/permissions' filter so third parties can
 	 * extend or override the capability map.
 	 *
+	 * 'image_rename' (manual Change Filename) can be set to e.g.
+	 * 'edit_others_posts' to leave renaming to editors and up. It is checked in
+	 * addition to imageIsEditable(), so it can only restrict. Use a general
+	 * capability, not one that needs a post id such as 'edit_post'. Automatic AI
+	 * renames can run without a user and do not check it.
+	 *
 	 * @return void
 	 */
 	protected function setDefaultPermissions()
@@ -76,6 +82,7 @@ class AccessModel
 					'quota-warning' => 'manage_options',    // used in AdminController
 					'image_all' =>  'edit_others_posts',
 					'image_user' => 'edit_post',
+					'image_rename' => 'edit_posts', // manual Change Filename, on top of image_all / image_user
 					'custom_all' => 'edit_others_posts',
 					'is_admin_user' => 'manage_options',
 					'is_super_admin' => 'manage_network',  // User for Multisite 
