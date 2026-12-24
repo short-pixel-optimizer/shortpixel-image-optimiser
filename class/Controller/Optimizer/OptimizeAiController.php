@@ -780,7 +780,9 @@ class OptimizeAiController extends OptimizerBase
      * URL: an image placed in post content or in page-builder data. Drafts,
      * scheduled and private posts are not counted.
      *   - New uploads: the add_attachment hook records the id and
-     *     handleAiImageUploadHook() queues it with recent_upload=true;
+     *     handleAiImageUploadHook() queues it with recent_upload=true (an
+     *     upload whose sizes are created in the browser is queued with the
+     *     flag by its finalize request, see AdminController::markBrowserFinalize());
      *     requestAltAction() / retrieveAltAction() carry the flag to
      *     HandleSuccess(), so a new upload is renamed without the check.
      *   - Bulk and Media Library AI runs: no flag, so the check runs and an
@@ -799,7 +801,7 @@ class OptimizeAiController extends OptimizerBase
      * @param QueueItem $qItem       The queue item providing the image model.
      * @param string    $newFileBase New filename base (without extension) from the AI.
      * @param array     $args        Optional: dry_run (bool), imageThreshold (int), url (string), recent_upload (bool).
-     * @return bool True if it made it to the end of the replace functions; false on an unsupported virtual offloader, duplicate item, usage-guard block, filename conflict, a declined virtual rename, a dry-run, or when no file was copied (see the offloader @todo above for when true is returned although nothing was renamed).
+     * @return bool True if it made it to the end of the replace functions; false on an unsupported virtual offloader, duplicate item, usage-guard block, a target file whose extension would differ from its source, filename conflict (also when a file does not start with the old base, so its target is the file itself), a declined virtual rename, a dry-run, or when no file was copied (see the offloader @todo above for when true is returned although nothing was renamed).
      */
     protected function replaceFiles($qItem, $newFileBase, $args = []): bool
     {
@@ -1360,9 +1362,14 @@ class OptimizeAiController extends OptimizerBase
      *     replaceImageAttributes() but this method is defensively re-checked.
      *
      * Caption branch only runs when the alt was ALSO replaced
-     * (`$do_replace` is already true) — a caption-only signal never triggers
-     * a tag rebuild, avoiding lossy DOM roundtrips that alter surrounding
-     * whitespace / order without any user-visible payload.
+     * (`$do_replace` is already true) — a caption-only signal never changes
+     * a tag.
+     *
+     * What is written: only the alt attribute, set in the original tag with
+     * WP_HTML_Tag_Processor; every other attribute stays as the author wrote
+     * it, which matters because the save bypasses kses. A match that is not
+     * a complete tag is skipped. On WordPress before 6.2, which has no tag
+     * processor, the tag is rebuilt with FrontImage::buildImage() instead.
      *
      * Int values in aiData (F_STATUS_PREVENTOVERRIDE / EXCLUDESETTING) mean
      * "no generated text" and never replace anything.

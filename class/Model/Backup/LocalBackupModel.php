@@ -361,8 +361,13 @@ class LocalBackupModel extends BackupModel
       * Handles both single file and multi-file backups (thumbnails, retina, etc.)
       * Used when renaming the original image file (e.g., via AI rename feature)
       *
+      * Only the base name at the start of each backup file name is replaced
+      * (UtilHelper::replaceFileBase()). A backup whose extension would change
+      * is not renamed and makes the method return false; the other backups
+      * are still renamed. The cached list stays keyed by size name.
+      *
       * @param string $newBaseFileName The new base filename (without extension)
-      * @return bool True on success, false on failure
+      * @return bool False when the backup directory is missing or a backup could not be renamed (its extension would change, the target exists, or the move failed); true otherwise
       */
      public function renameBackup($newBaseFileName) : bool
      {
