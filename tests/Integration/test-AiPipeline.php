@@ -1763,26 +1763,12 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins a known defect: writing an AI alt into a post can add an
-	 * attribute to the image tag that the author did not write, and saves
-	 * it. handleReplace() replaces the tag with one rebuilt from the parsed
-	 * attributes (FrontImage::buildImage()), and the parser (libxml2 before
-	 * 2.14) reads an attribute name of more than 100 characters as two
-	 * attributes. The save skips kses, so nothing filters the new attribute.
-	 * Here the remainder of the long name is `title`; the author of the tag
-	 * chooses it.
-	 *
-	 * @todo In OptimizeAiController::handleReplace(): change only the alt
-	 *       (and caption) in the original tag, for instance with
-	 *       WP_HTML_Tag_Processor, instead of saving a rebuilt tag.
-	 * When fixed, this test fails; flip it: the saved tag has the AI alt,
-	 * still carries the long attribute with its value, and has no `title`.
+	 * Writing an AI alt into a post adds no attribute to the image tag that
+	 * the author did not write. The save skips kses, so nothing would filter
+	 * it. libxml2 before 2.14 reads an attribute name of more than 100
+	 * characters as two attributes; here the remainder of the name is `title`.
 	 */
-	public function test_ai_alt_replace_saves_an_attribute_the_tag_did_not_have_pinned_for_deferred_fix() {
-		if ( LIBXML_VERSION >= 21400 ) {
-			$this->markTestSkipped( 'libxml2 2.14 and later read a long attribute name in one piece.' );
-		}
-
+	public function test_ai_alt_replace_adds_no_attribute_the_tag_did_not_have() {
 		\wpSPIO()->settings()->ai_gen_caption     = 0;
 		\wpSPIO()->settings()->ai_content_replace = 'missing';
 
@@ -1803,9 +1789,8 @@ class AiPipelineTest extends SPIO_IntegrationTestCase {
 		$this->assertStringContainsString( '<p>Intro</p>', $after );
 		$this->assertStringContainsString( '<p>Outro</p>', $after );
 
-		// THE PIN: the saved tag has a title attribute, and the long attribute lost its value.
-		$this->assertMatchesRegularExpression( '/\stitle="hello"/', $after, 'Pinned: fixed? The saved tag has no attribute the author did not write — flip this pin.' );
-		$this->assertStringNotContainsString( $long . '="hello"', $after, 'Pinned: fixed? The long attribute keeps its name and value — flip this pin.' );
+		$this->assertDoesNotMatchRegularExpression( '/\stitle=/', $after, 'The saved tag has no attribute the author did not write.' );
+		$this->assertStringContainsString( ' ' . $long . '="hello"', $after, 'The long attribute keeps its name and value.' );
 	}
 
 	/**

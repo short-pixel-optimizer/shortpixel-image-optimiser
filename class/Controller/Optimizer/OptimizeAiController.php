@@ -1507,8 +1507,20 @@ class OptimizeAiController extends OptimizerBase
                     }
 
                     if (true === $do_replace) {
+                        // The save bypasses kses: change only the alt, the rest of the tag stays as the author wrote it.
+                        if (class_exists('\WP_HTML_Tag_Processor')) {
+                            $tag = new \WP_HTML_Tag_Processor($match);
+                            if (false === $tag->next_tag()) {
+                                continue; // Not a complete tag, e.g. cut off at a > in an attribute.
+                            }
+                            $tag->set_attribute('alt', (string) $frontImage->alt);
+                            $replacement = $tag->get_updated_html();
+                        } else { // WordPress before 6.2
+                            $replacement = $frontImage->buildImage();
+                        }
+
                         $sources[] = $match;
-                        $replaces[] = $frontImage->buildImage();
+                        $replaces[] = $replacement;
                     }
                 }
 

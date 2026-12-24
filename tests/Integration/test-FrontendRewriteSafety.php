@@ -556,24 +556,15 @@ class FrontendRewriteSafetyTest extends SPIO_IntegrationTestCase {
 	}
 
 	/**
-	 * Pins a known defect: CDN delivery can change another attribute than
-	 * the one the image address was read from. The address is read from the
-	 * parsed tag, where entities are decoded, and then searched in the whole
-	 * raw tag, where they are not. A src that starts with an encoded quote
-	 * (`&quot;/pic.jpg`) decodes to `"/pic.jpg`, and the only place the raw
-	 * tag holds that text is the opening quote of the alt followed by the
-	 * same path. The CDN address is written over it without a quote, so the
-	 * alt ends at its first space and the rest of the text becomes
-	 * attributes. The author of the tag chooses their names.
-	 *
-	 * @todo In CDNController (extractImageMatches() / pregReplaceByString()):
-	 *       replace only the value of the attribute the address was read
-	 *       from, escaped, instead of searching the whole tag; skip an
-	 *       address that holds a quote, `<`, `>` or whitespace after decoding.
-	 * When fixed, this test fails; flip it: the tag comes out with the alt
-	 * text unchanged and with no attribute the stored tag does not have.
+	 * CDN delivery changes no other attribute than the one the image address
+	 * was read from. The address is read from the parsed tag, where entities
+	 * are decoded: a src that starts with an encoded quote (`&quot;/pic.jpg`)
+	 * decodes to `"/pic.jpg`, and the only place the raw tag holds that text
+	 * is the opening quote of the alt followed by the same path. Written over
+	 * that, the CDN address would end the alt early and turn the rest of its
+	 * text into attributes.
 	 */
-	public function test_cdn_delivery_changes_another_attribute_than_the_one_the_address_came_from_pinned_for_deferred_fix() {
+	public function test_cdn_delivery_changes_only_the_attribute_the_address_came_from() {
 		$alt     = '/pic.jpg is a holiday picture';
 		$control = '<p><img src="/pic.jpg" alt="A holiday picture" class="wide"></p>';
 		$html    = '<p><img src="&quot;/pic.jpg" alt="' . $alt . '" class="wide"></p>';
@@ -591,14 +582,29 @@ class FrontendRewriteSafetyTest extends SPIO_IntegrationTestCase {
 		// SENTINEL: the src attribute itself was not rewritten.
 		$this->assertStringContainsString( 'src="&quot;/pic.jpg"', $output, 'Sentinel: the src is still as stored.' );
 
-		// THE PIN: the alt lost its opening quote, and words of its text are attributes now.
-		$this->assertStringNotContainsString( 'alt="' . $alt . '"', $output, 'Pinned: fixed? The alt attribute is unchanged — flip this pin.' );
-		$this->assertNotSame( $alt, $after['alt'] ?? null, 'Pinned: fixed? A parser reads the whole alt text again — flip this pin.' );
-		$this->assertArrayHasKey( 'holiday', $after, 'Pinned: fixed? No word of the alt text is an attribute — flip this pin.' );
+		$this->assertStringContainsString( 'alt="' . $alt . '"', $output, 'The alt attribute is unchanged.' );
+		$this->assertSame( $alt, $after['alt'] ?? null, 'A parser reads the whole alt text.' );
+		$this->assertSame( array( 'src', 'alt', 'class' ), array_keys( $after ), 'The tag has no attribute the stored tag does not have.' );
 	}
 
 	/**
-	 * The byte-level rule behind the test above: whatever the markup, the
+	 * Lazy-load and gallery scripts read the image address from attributes of
+	 * their own; those get the CDN address too, text attributes do not. An
+	 * encoded quote in such an attribute stays encoded.
+	 */
+	public function test_cdn_delivery_rewrites_the_address_in_lazy_load_and_gallery_attributes() {
+		$format = '<p><img src="%1$s" data-src="%1$s" data-lazy-src="%1$s" lazy-src="%1$s" data-large_image="%1$s" data-set="{&quot;full&quot;:&quot;%1$s&quot;}" alt="/pic.jpg x=1" title="/pic.jpg"></p>';
+		$html   = sprintf( $format, '/pic.jpg' );
+
+		$output = $this->cdnRewrite( $html );
+		$cdn    = $this->imgAttributes( $output )['src'];
+
+		$this->assertStringStartsWith( 'https://cdn.example.com/spio/', $cdn, 'Sentinel: the src is rewritten.' );
+		$this->assertSame( sprintf( $format, $cdn ), $output );
+	}
+
+	/**
+	 * The byte-level rule behind test_quotes_that_delimit_an_attribute_are_kept(): whatever the markup, the
 	 * inline-style step leaves every character that steers an HTML parser
 	 * (quotes, angle brackets, equals signs, whitespace) exactly where it
 	 * was, in the same order. Inputs are random runs of the pieces attacks

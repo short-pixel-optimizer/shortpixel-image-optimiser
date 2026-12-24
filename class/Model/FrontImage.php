@@ -127,13 +127,17 @@ class FrontImage
 	 * Flow:
 	 *   1. Convert HTML entities via mb_encode_numericentity so non-ASCII
 	 *      URLs and attribute values survive DOMDocument's default coder.
-	 *   2. Loads the fragment silently (libxml errors muted).
+	 *   2. Loads the fragment silently (libxml errors muted). libxml2 before
+	 *      2.14 cuts an attribute name at 100 characters and returns the rest
+	 *      as a second attribute, so long names are parsed under a short
+	 *      stand-in name and get their own name back in step 4.
 	 *   3. Picks the first `<img>` element; falls back to the first
 	 *      `<source>` for cases where the fragment came from a `<picture>`
 	 *      block. Bails out on truly malformed inputs.
 	 *   4. Iterates the element's attributes, PRESERVING empty/value-less
 	 *      attributes as the empty string '' (so boolean flags like
-	 *      data-no-lazy / nopin survive).
+	 *      data-no-lazy / nopin survive). A name that is not an attribute
+	 *      name in the raw tag is an artefact of the parser and is dropped.
 	 *      Assigns to the declared property when one exists; always stores
 	 *      on `$attributes` for later reconstruction. Iteration order is the
 	 *      DOM insertion order, which buildImage() then reuses.
@@ -152,10 +156,23 @@ class FrontImage
 			$this->raw = mb_encode_numericentity($this->raw, [0x80, 0x10FFFF, 0, ~0], 'UTF-8');
 		}
 
+		// Attribute names of the raw tag, keyed by the name the parser gets to see.
+		$names = array();
+		$html = preg_replace_callback('/([^\s\/>=]+)(\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s"\'>][^\s>]*))?/', function ($match) use (&$names) {
+			$name = strtolower($match[1]);
+			$parse_name = (strlen($name) >= 100 && false === strpos($name, '<')) ? 'data-spio-name-' . count($names) : $name;
+			$names[$parse_name] = $name;
+			return (($parse_name === $name) ? $match[1] : $parse_name) . ($match[2] ?? '');
+		}, $this->raw);
+
+		if (is_null($html)) {
+			return false;
+		}
+
 		$dom = new \DOMDocument();
 		libxml_use_internal_errors(true); // disable error emit from libxml
 
-		$result = $dom->loadHTML($this->raw, LIBXML_NOWARNING);
+		$result = $dom->loadHTML($html, LIBXML_NOWARNING);
 
 		// HTML failed loading
 		if (false === $result) {
@@ -186,15 +203,20 @@ class FrontImage
 			// parse+rebuild cycle. Store the raw nodeValue (may be empty
 			// string) and mirror onto declared properties where present.
 
+			if (! isset($names[$attr->nodeName])) {
+				continue;
+			}
+
+			$name = $names[$attr->nodeName];
 			$value = $attr->nodeValue;
 
-			if (property_exists($this, $attr->nodeName)) {
-				$this->{$attr->nodeName} = $value;
+			if (property_exists($this, $name)) {
+				$this->{$name} = $value;
 			}
 
 			// Preserve insertion order from the DOM so rebuilds keep the
 			// original attribute ordering as closely as possible.
-			$this->attributes[$attr->nodeName] = $value;
+			$this->attributes[$name] = $value;
 		}
 
 		// Seen in wild, skipping over data-srcset because 
