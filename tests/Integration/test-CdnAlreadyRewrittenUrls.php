@@ -211,6 +211,30 @@ class CdnAlreadyRewrittenUrlsTest extends SPIO_IntegrationTestCase {
 		$this->assertSame( $page, $this->cdnRewrite( $page ) );
 	}
 
+	/**
+	 * Pins a known defect: the same escaped markup with single quotes around
+	 * the src gets a second prefix on an already-rewritten URL. The address
+	 * holds no quote, so it is not skipped; it stands in the page with
+	 * escaped slashes (`https:\/\/…`), which the literal exclusion does not
+	 * match, and the unescaped copy then passes filterOtherDomains().
+	 * @todo See CDNController::init(): match the exclusion against the
+	 *       cleaned URL, not the URL as written in the page.
+	 * When fixed, this test fails; flip it: the page comes back unchanged.
+	 */
+	public function test_cdn_url_in_single_quoted_escaped_script_markup_is_wrapped_again_pinned_for_deferred_fix() {
+		$escaped = str_replace( '/', '\\/', self::REWRITTEN_COMMA );
+		$page    = '<script>var d = {"html":"<img src=\'https:\\/\\/' . $escaped . '\'>"};</script><p>x</p>';
+		$this->assertSame( 1, $this->prefixCount( $page ), 'Sentinel: the URL carries one CDN prefix.' );
+
+		// SENTINEL: with unescaped slashes the same single-quoted markup is recognised, so the quotes alone are not the cause.
+		$plain = '<script>var d = {"html":"<img src=\'https://' . self::REWRITTEN_COMMA . '\'>"};</script><p>x</p>';
+		$this->assertSame( $plain, $this->cdnRewrite( $plain ), 'Sentinel: the same markup with unescaped slashes is left alone.' );
+
+		$output = $this->cdnRewrite( $page );
+
+		$this->assertWrappedAgain( self::REWRITTEN_COMMA, $output );
+	}
+
 	/** A stored CDN URL and the CDN domain configured now: the two differ. */
 	public function previousCdnDomainCases(): array {
 		return array(

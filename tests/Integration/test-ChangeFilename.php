@@ -6,9 +6,8 @@
  * Flow under test:
  *   res/js/screens/screen-media.js → AJAX `shortpixel_ajaxRequest`
  *   with screen_action `media/replaceFileName` → AjaxController::
- *   replaceFileName() (class/Controller/AjaxController.php:1359) →
- *   OptimizeAiController::ajax_replaceFile() (class/Controller/Optimizer/
- *   OptimizeAiController.php:777) → replaceFiles() (:618) which moves
+ *   replaceFileName() → OptimizeAiController::ajax_replaceFile() →
+ *   replaceFiles() which moves
  *   every physical file (main + thumbs + webp/avif companions), renames
  *   the local backup, rewrites URLs in post_content / postmeta via
  *   Replacer2, and finally updates _wp_attached_file +
@@ -25,8 +24,14 @@
  *   - Conflict abort: existing target file → false, source untouched,
  *     _wp_attached_file untouched, post_content untouched.
  *   - Path traversal + extension change neutralised by
- *     pathinfo(basename(), PATHINFO_FILENAME) at :786.
+ *     pathinfo(basename(), PATHINFO_FILENAME) in ajax_replaceFile().
  *   - Access control: author on someone else's attachment → NO_ACCESS.
+ *   - The 'image_rename' permission: restricted through the
+ *     'shortpixel/init/permissions' filter it refuses the rename and
+ *     hides the field.
+ *   - A rename never changes the extension: file bases that equal or
+ *     occur in the extension or the size suffix, the webp companion,
+ *     the backup, and an Author who tries to create a PHP file.
  *   - Missing newFileName key → error response, no rename.
  *   - Empty/short newFileName rejected by the strlen<3 guard, no rename,
  *     no extension-only dotfiles.
@@ -331,10 +336,11 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	// -------------------------------------------------------------------
 
 	/**
-	 * OptimizeAiController.php:786 pipes the incoming filename through
-	 * pathinfo(basename(), PATHINFO_FILENAME) so directory components and
-	 * extension changes are stripped: `../../evil.php` becomes 'evil',
-	 * and str_replace at :689 keeps the ORIGINAL extension. The rename
+	 * OptimizeAiController::ajax_replaceFile() pipes the incoming filename
+	 * through pathinfo(basename(), PATHINFO_FILENAME) so directory components
+	 * and extension changes are stripped: `../../evil.php` becomes 'evil',
+	 * and replaceFiles() replaces only the leading base name
+	 * (UtilHelper::replaceFileBase()), which keeps the ORIGINAL extension. The rename
 	 * must therefore stay inside the uploads dir and preserve `.jpg`.
 	 */
 	public function test_path_traversal_and_extension_change_are_neutralised() {
