@@ -456,6 +456,43 @@ class ImageModelTest extends WP_UnitTestCase {
 		$this->assertNull( $this->getProtected( $model2, 'height' ) );
 	}
 
+	/**
+	 * A failed size lookup is remembered: get() leaves the file alone until
+	 * the file is known to have changed (resetStatus).
+	 */
+	public function test_get_does_not_repeat_a_failed_size_lookup_until_status_is_reset() {
+		// A PNG cut off inside its header: recognised as an image, but without a readable size.
+		$path = $this->makeImageFile();
+		file_put_contents( $path, substr( file_get_contents( $path ), 0, 16 ) );
+		$model = $this->makeModel( $path );
+
+		$this->assertNull( $model->get( 'width' ) );
+
+		// A valid image on the same path shows whether the file is read again.
+		copy( $this->makeImageFile(), $path );
+		$this->assertNull( $model->get( 'width' ) );
+		$this->assertNull( $model->get( 'height' ) );
+
+		$model->resetStatus();
+		$this->assertSame( 1, $model->get( 'width' ) );
+		$this->assertSame( 1, $model->get( 'height' ) );
+	}
+
+	/** After a restore the size is read from the restored file, also when an earlier lookup failed. */
+	public function test_restore_allows_a_new_size_lookup() {
+		$path  = $this->makeEmptyFile( 'png' );
+		$model = $this->makeModel( $path );
+		$this->setProtected( $model, 'backupModel', $this->makeStubBackupModel( true ) );
+
+		$this->assertNull( $model->get( 'width' ) );
+
+		copy( $this->makeImageFile(), $path ); // Stands in for the file the backup puts back.
+		$this->assertTrue( $model->restore() );
+
+		$this->assertSame( 1, $model->get( 'width' ) );
+		$this->assertSame( 1, $model->get( 'height' ) );
+	}
+
 	/*
 	 * get() / __get() — property accessor + magic delegate with lazy
 	 * width/height loading.
@@ -2026,6 +2063,25 @@ class ImageModelTest extends WP_UnitTestCase {
 		// is also 0, `resize` ends up NOT set (or 0) in the result — no
 		// resize/resize_width/resize_height keys should appear.
 		$this->assertArrayNotHasKey( 'resize', $result );
+	}
+
+	/** An unknown main image size gives no ratio to compare: smartcrop stays on and nothing is divided by null. */
+	public function test_createParamList_keeps_smartcrop_when_the_main_size_is_unknown() {
+		\wpSPIO()->settings()->resizeImages = 1;
+		\wpSPIO()->settings()->useSmartcrop = true;
+		$model                 = $this->makeModel();
+		$model->sizeDefinition = array( 'width' => 1, 'height' => 1, 'crop' => true );
+
+		$args = array(
+			'url'         => 'https://example.test/photo-1x1.png',
+			'main_url'    => 'https://example.test/photo.png',
+			'main_width'  => null,
+			'main_height' => null,
+		);
+		$result = $this->invokeProtected( $model, 'createParamList', array( $args ) );
+
+		$this->assertSame( 4, $result['resize'] ); // 4 = smartcrop.
+		$this->assertSame( $args['main_url'], $result['url'] );
 	}
 
 	public function test_createParamList_exposes_the_imageparamlist_filter_for_site_overrides() {

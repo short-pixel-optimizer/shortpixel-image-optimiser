@@ -3864,13 +3864,11 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 		if ($this->isScaled())
 			$processFiles[] = $this->getOriginalFile();
 
-		$fileDir = $this->getFileDir(); 
-		$all_files = $fileDir->getFiles(); 
-		$all_files = array_map(function ($fileObj) {
-			return $fileObj->getFileName();
-		}, $all_files);
-
-		//$all_files = scandir($this->getFileDir(),  SCANDIR_SORT_NONE);
+		// Names only: a FileModel per file is far too heavy on large directories. The cast is needed for strict types.
+		$all_files = scandir((string) $this->getFileDir(), SCANDIR_SORT_NONE);
+		if (false === $all_files) {
+			$all_files = array();
+		}
 		$all_files = array_diff($all_files, $currentFiles);
 
 		foreach ($processFiles as $mediaItem) {

@@ -150,6 +150,9 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
     /** @var string|int|null Image height in pixels; lazily populated by setImageSize(). */
     protected ?int $height = null;
 
+    /** @var bool True once setImageSize() ran, so a failed lookup is not repeated on every get(). */
+    protected bool $imageSizeChecked = false;
+
     /** @var string|null MIME type string of the underlying file. */
     protected $mime;
 
@@ -287,26 +290,29 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
     }
 
     /**
+     * Call when the file on disk changed: also allows an unknown image size
+     * to be looked up again, e.g. when a virtual file became a real one.
+     *
+     * @return void
+     */
+    public function resetStatus()
+    {
+      parent::resetStatus();
+      $this->imageSizeChecked = false;
+    }
+
+    /**
      * Lazily populate $width and $height from the file on disk.
      *
-     * Assigns `false` to the fields when the file is skippable (excluded
-     * extension, non-image, unreadable, or virtual) so subsequent calls do
-     * not re-run the check.
+     * The fields stay null when the file is skippable (excluded extension,
+     * non-image, unreadable, or virtual). $imageSizeChecked records the
+     * attempt, so get() does not re-run the check.
      *
      * @return void
      */
     protected function setImageSize()
     {
-      // to prevent is_null check on get to loop if something is off.
-      /* strict types, width to false is not proper int. Check if something spoils because of this.
-      if (is_null($this->width))
-      {
-        $this->width = false;
-      }
-      if (is_null($this->height))
-      {
-        $this->height = false;
-      } */
+      $this->imageSizeChecked = true;
 
       if (! $this->isExtensionExcluded() && $this->isImage() && $this->is_readable() && ! $this->is_virtual() )
       {
@@ -682,7 +688,7 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
     {
        if (property_exists($this, $name))
        {
-          if ( ($name == 'width' || $name == 'height') && is_null($this->$name))  // dynamically load this.
+          if ( ($name == 'width' || $name == 'height') && is_null($this->$name) && false === $this->imageSizeChecked)  // dynamically load this.
           {
             $this->setImageSize();
           }
@@ -1399,6 +1405,7 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
 				else {
 					$this->width = null;
 					$this->height = null;
+					$this->imageSizeChecked = false; // read the size again from the restored file.
 					$this->mime = null;
           $this->filesize = null;
 				}
@@ -2015,9 +2022,13 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
               $useResize = false;
               $useSmartcrop = true;
 
-              if ($args['main_width'] !== false && $args['main_height'] !== false)
+              $width = $this->get('width');
+              $height = $this->get('height');
+
+              // Sizes are null when unknown. Without all of them there is no ratio to compare.
+              if ($args['main_width'] && $args['main_height'] && $width && $height)
               {
-                 $ratio_check = round(($args['main_width'] / $args['main_height']),2) - round($this->get('width') / $this->get('height'), 2);
+                 $ratio_check = round(($args['main_width'] / $args['main_height']),2) - round($width / $height, 2);
 
 
                  if ($ratio_check == 0)
