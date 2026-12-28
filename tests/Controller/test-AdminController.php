@@ -261,6 +261,13 @@ class AdminControllerTest extends WP_UnitTestCase {
 		$this->assertSame( $url, $result );
 	}
 
+	/** Another callback on wp_get_attachment_url can answer 'no URL'; that value passes through. */
+	public function test_checkPlaceHolder_returns_non_string_url_unchanged() {
+		$ctrl = AdminController::getInstance();
+		$this->assertFalse( $ctrl->checkPlaceHolder( false, 0 ) );
+		$this->assertNull( $ctrl->checkPlaceHolder( null, 0 ) );
+	}
+
 	/**
 	 * Verify CONVERTABLE_EXTENSIONS constant is the list the production code
 	 * uses.  If the constant changes (new formats added), this sentinel must be

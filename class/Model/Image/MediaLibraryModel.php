@@ -1443,7 +1443,7 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 			$data->tsOptimized = UtilHelper::DBtoTimestamp($record->tsOptimized);
 
 			// [...]
-			$extra_info = json_decode($record->extra_info);
+			$extra_info = json_decode((string) $record->extra_info); // the column can be NULL.
 
 			// @todo Extra info should probably be stored as JSON?
 			if (! is_null($extra_info)) {

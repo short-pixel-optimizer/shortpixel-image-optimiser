@@ -298,6 +298,17 @@ class PictureControllerTest extends WP_UnitTestCase {
 		$this->assertSame( $content, $result );
 	}
 
+	/**
+	 * Other callbacks can pass false or null through these WordPress filters,
+	 * e.g. a theme with add_filter( 'post_thumbnail_html', '__return_false' ).
+	 */
+	public function test_convertImgToPictureAddWebp_returns_non_string_content_unchanged() {
+		$ctrl = $this->freshController();
+
+		$this->assertFalse( $ctrl->convertImgToPictureAddWebp( false ) );
+		$this->assertNull( $ctrl->convertImgToPictureAddWebp( null ) );
+	}
+
 	// -------------------------------------------------------------------------
 	// testInlineStyle — url() extraction shape
 	// -------------------------------------------------------------------------

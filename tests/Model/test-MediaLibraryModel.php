@@ -583,6 +583,20 @@ class MediaLibraryModelTest extends WP_UnitTestCase {
 		$this->assertNull( $row->size );
 	}
 
+	/** The extra_info column can be NULL: such a row holds no usable meta and is skipped. */
+	public function test_getDBMeta_skips_a_row_without_extra_info() {
+		global $wpdb;
+		$model = $this->makeModelWithId( self::TEST_ATTACH_ID );
+		$model->saveMeta();
+		$updated = $wpdb->update( $this->postmetaTable(), array( 'extra_info' => null ), array( 'attach_id' => self::TEST_ATTACH_ID ) );
+		$this->assertSame( 1, $updated, 'test setup: extra_info should be NULL' );
+
+		$metadata = $this->invokeProtected( $model, 'getDBMeta' );
+
+		$this->assertEquals( new stdClass(), $metadata->image_meta );
+		$this->assertSame( array(), $metadata->thumbnails );
+	}
+
 	/*
 	 * deleteMeta — removes every row for this attach_id.
 	 */

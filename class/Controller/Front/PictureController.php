@@ -143,11 +143,19 @@ class PictureController extends \ShortPixel\Controller\Front\PageConverter
    * (checkPreProcess) and for AMP pages (amp_is_request()), where the <picture>
    * element is not allowed.
    *
-   * @param string $content HTML content to transform.
-   * @return string Transformed content with <img> tags wrapped in <picture> elements
+   * Other callbacks on these WordPress filters can pass false or null (a theme
+   * that hides thumbnails with __return_false); such a value is returned as it is.
+   *
+   * @param string|mixed $content HTML content to transform.
+   * @return string|mixed Transformed content with <img> tags wrapped in <picture> elements
    *                and inline CSS url() values replaced with WebP equivalents.
    */
   public function convertImgToPictureAddWebp($content) {
+
+			if (! is_string($content))
+			{
+				 return $content;
+			}
 
 			if (false === $this->checkPreProcess())
 			{

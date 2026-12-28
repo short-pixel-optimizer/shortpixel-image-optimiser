@@ -387,6 +387,11 @@ class AdminController extends \ShortPixel\Controller
 		 */
 		public function checkPlaceHolder($url, $post_id)
 		{
+			// Another callback on wp_get_attachment_url can return false or null for 'no URL'.
+			if (! is_string($url))
+			{
+				 return $url;
+			}
 
 			$extension = pathinfo($url,  PATHINFO_EXTENSION);
 			if (false === in_array($extension, ApiConverter::CONVERTABLE_EXTENSIONS))
