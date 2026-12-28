@@ -19,8 +19,8 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
  * Three queries, one per kind of storage:
  * - posts():    `post_content` of the posts table;
  * - postmeta(): `meta_value` of the post meta table, limited by post status;
- * - tables():   every other table of getTableDefinitions() (comment, term
- *               and user meta, options, and tables added by integrations).
+ * - tables():   every other table of getTableDefinitions() (comment and
+ *               term meta, options, and tables added by integrations).
  *
  * posts() and postmeta() return plain rows in a caller-chosen shape.
  * tables() returns plain rows grouped by table key. findRecords() runs all
@@ -147,12 +147,18 @@ class Finder
 
 			if (in_array('postmeta', $sources, true) && isset($definitions['postmeta'])) {
 				$definition = $definitions['postmeta'];
-				$rows = $this->queryPostMeta([
-					'post_fields' => $this->getSelectColumns($definition),
-					'post_results' => [],
-					'post_status' => $args['post_status'],
-				]);
-				$records = array_merge($records, $this->toRecords('postmeta', $definition, $rows));
+				$columns = $this->getSelectColumns($definition);
+
+				if (false === $columns) {
+					Log::addError('Replacer: skipping table with invalid definition postmeta', $definition);
+				} else {
+					$rows = $this->queryPostMeta([
+						'post_fields' => $columns,
+						'post_results' => [],
+						'post_status' => $args['post_status'],
+					]);
+					$records = array_merge($records, $this->toRecords('postmeta', $definition, $rows));
+				}
 			}
 
 			if (in_array('tables', $sources, true)) {
@@ -247,7 +253,7 @@ class Finder
 		 *                            (all).
 		 * }
 		 * @return array Rows (ARRAY_A) grouped by table key, for example
-		 *               `['options' => [...], 'usermeta' => [...]]`. Tables
+		 *               `['options' => [...], 'termmeta' => [...]]`. Tables
 		 *               without matches are left out. The same array is passed
 		 *               to the callback when one is set.
 		 */
@@ -275,6 +281,7 @@ class Finder
 		 */
 		public function getTableDefinitions(): array
 		{
+			// Usermeta not longer a default - add back the array via the filter if needed!!
 			$tables = [
 				'postmeta' => [
 					'id' => 'meta_id',
@@ -294,18 +301,21 @@ class Finder
 					'main_id' => 'term_id',
 					'cache_group' => 'term_meta',
 				],
-				'usermeta' => [
-					'id' => 'umeta_id',
-					'value' => 'meta_value',
-					'main_id' => 'user_id',
-					'cache_group' => 'user_meta',
-				],
+
 				'options' => [
 					'id' => 'option_id',
 					'value' => 'option_value',
 					'main_id' => 'option_name',
 				],
-			];
+				/* 
+				'usermeta' => [
+					'id' => 'umeta_id',
+					'value' => 'meta_value',
+					'main_id' => 'user_id',
+					'cache_group' => 'user_meta',
+				], */
+			];  
+			
 
 			$tables = apply_filters('shortpixel/replacer/replacement_tables', $tables);
 
@@ -434,6 +444,8 @@ class Finder
 			}
 
 			$postmeta_sql = $wpdb->prepare($postmeta_sql, $prepare);
+
+			
 			return $wpdb->get_results($postmeta_sql, \ARRAY_A);
 		}
 

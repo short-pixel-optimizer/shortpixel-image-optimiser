@@ -55,8 +55,8 @@ class NoticeModel //extends ShortPixelModel
    */
   public $details = array();
   /**
-   * Never assigned, so always null. The notice type lives in $messageType.
-   * Compared by NoticeController::addNotice() for the uniqueness check.
+   * Never assigned, so always null, and not read by the module. The notice
+   * type lives in $messageType.
    *
    * @var null
    */

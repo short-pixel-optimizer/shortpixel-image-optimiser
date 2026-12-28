@@ -116,8 +116,10 @@ class NoticeController //extends ShortPixelController
   public $notice_count = 0;
 
   /**
-   * Whether the option existed and held an array when loadNotices() ran.
-   * update() deletes the option only when this is true.
+   * Whether the option exists: it held an array when loadNotices() ran, or
+   * update() has written it since. update() deletes the option for an
+   * empty notice list only when this is true, so a request without notices
+   * does not touch the database.
    *
    * @var bool
    */
@@ -255,27 +257,21 @@ class NoticeController //extends ShortPixelController
    * Creates a notice, adds it to the array and stores the array.
    *
    * @param string $message Notice text, HTML allowed.
-   * @param int    $code    One of the NoticeModel::NOTICE_* constants.
-   * @param bool   $unique  When true and a notice with the same message and
-   *                        type already exists, no notice is added.
+   * @param int    $messageType One of the NoticeModel::NOTICE_* constants.
+   * @param bool   $unique      When true and a notice with the same message
+   *                            and type already exists, no notice is added.
    * @return NoticeModel The new notice, or the existing one with the same
-   *                     message when $unique is true.
-   *
-   * @todo The uniqueness check compares $code of both notices, but
-   *       NoticeModel never assigns that property, so it is always null and
-   *       only the message decides: a notice with the same text but another
-   *       type is treated as a duplicate. Suggested fix: compare
-   *       $messageType instead.
+   *                     message and type when $unique is true.
    */
-  protected function addNotice($message, $code, $unique)
+  protected function addNotice($message, $messageType, $unique)
   {
-      $notice = new NoticeModel($message, $code);
+      $notice = new NoticeModel($message, $messageType);
 
       if ($unique)
       {
         foreach(self::$notices as $nitem)
         {
-          if ($nitem->message == $notice->message && $nitem->code == $notice->code) // same message.
+          if ($nitem->message == $notice->message && $nitem->messageType == $notice->messageType) // same message.
             return $nitem; // return the notice with the same message.
         }
       }
@@ -316,6 +312,7 @@ class NoticeController //extends ShortPixelController
     }
 
     update_option($this->notice_option, $new_notices);
+    $this->has_stored = true; 
     self::$notices = $new_notices;
 
     return $this->countNotices();
@@ -402,6 +399,13 @@ class NoticeController //extends ShortPixelController
    * @param string $id Key given to makePersistent().
    * @return NoticeModel|false The notice, or false when no notice has this
    *                           key.
+   *
+   * @todo The key is compared with `==` and a non-persistent notice has a
+   *       null ID, so an empty string or null returns the first
+   *       non-persistent notice instead of false. ajax_action() refuses an
+   *       empty ID before calling this, other callers are not protected.
+   *       Suggested fix: return false for an empty $id and compare with
+   *       `===`.
    */
   public function getNoticeByID($id)
   {
@@ -466,7 +470,7 @@ class NoticeController //extends ShortPixelController
           $id = (isset($_POST['id'])) ? sanitize_text_field( wp_unslash($_POST['id'])) : null;
           $type = (isset($_POST['dismisstype'])) ? sanitize_text_field($_POST['dismisstype']) : 'dismiss';
 
-					if (! is_null($id))
+					if (! is_null($id) && ! empty($id))
 					{
           	$notice = $this->getNoticeByID($id);
 					}
