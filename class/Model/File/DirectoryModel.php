@@ -10,6 +10,7 @@ use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 
 use ShortPixel\Helper\UtilHelper as UtilHelper;
 use ShortPixel\Model\Image\CustomImageModel;
+use ShortPixel\Model\Image\ImageModel;
 
 /* Model for Directories
 *
@@ -530,7 +531,7 @@ class DirectoryModel extends \ShortPixel\Model
      // Filter Avif / Webp files if there is a filebase exists ( i.e. there is a jgp / png file present )
     if ($filter === true && ('webp' === $file->getExtension() || 'avif' === $file->getExtension()))
     {
-      foreach (CustomImageModel::PROCESSABLE_EXTENSIONS as $extension)
+      foreach (ImageModel::PROCESSABLE_EXTENSIONS as $extension)
       {
         if ($extension !== $file->getExtension() && isset($names[$file->getFileBase() . '.' . $extension]))
         {
