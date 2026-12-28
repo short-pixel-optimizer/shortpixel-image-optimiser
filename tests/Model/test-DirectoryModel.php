@@ -367,6 +367,35 @@ class DirectoryModelTest extends WP_UnitTestCase {
 		$this->assertNotContains( 'photo.webp',   $names, 'Companion webp should be filtered out.' );
 	}
 
+	/**
+	 * The companion lookup compares exact names: glob characters in a name have
+	 * no meaning, .avif is treated like .webp, and a similar name is no companion.
+	 */
+	public function test_getFiles_finds_companions_by_exact_name() {
+		foreach ( array( 'a[1].jpg', 'a[1].webp', 'b.png', 'b.avif', 'c.jpg', 'c-1.webp', 'd.txt', 'd.webp', 'e.avif' ) as $name ) {
+			$this->makeFile( $name );
+		}
+
+		// Any active filter enables the companion lookup.
+		$files = ( new DirectoryModel( $this->sandbox ) )->getFiles( array( 'exclude_files' => array( 'no-such-name' ) ) );
+		$names = array_map(
+			static function ( FileModel $f ) {
+				return $f->getFileName();
+			},
+			$files
+		);
+		sort( $names );
+
+		$this->assertSame( array( 'a[1].jpg', 'b.png', 'c-1.webp', 'c.jpg', 'd.txt', 'd.webp', 'e.avif' ), $names );
+	}
+
+	public function test_getFiles_without_filters_keeps_companion_files() {
+		$this->makeFile( 'photo.jpg' );
+		$this->makeFile( 'photo.webp' );
+
+		$this->assertCount( 2, ( new DirectoryModel( $this->sandbox ) )->getFiles() );
+	}
+
 	public function test_getSubDirectories_returns_directory_models_for_children() {
 		$this->makeDir( 'child-a' );
 		$this->makeDir( 'child-b' );

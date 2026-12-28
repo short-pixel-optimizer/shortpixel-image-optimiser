@@ -340,6 +340,7 @@ class DirectoryModel extends \ShortPixel\Model
         }
         catch (\Exception $e)
         {
+          $result = false; 
           Log::addWarning('Mkdir failed on ' . $this->path, $e);
         }
        
@@ -433,14 +434,19 @@ class DirectoryModel extends \ShortPixel\Model
 
     $fileArray = [];
 
-    if ($handle = opendir($this->path)) {
-        while (false !== ($entry = readdir($handle))) {
+    $entries = scandir($this->path, SCANDIR_SORT_NONE);
+
+    if (false !== $entries) {
+        // The names in this directory as keys, so the filter can look up companion files without checking the disk.
+        $names = (true === $has_filters) ? array_flip($entries) : [];
+
+        foreach ($entries as $entry) {
             if ( ($entry != "." && $entry != "..") && ! is_dir($this->path . $entry) ) {
 
 								$fileObj = new FileModel($this->path . $entry);
 								if ($has_filters)
 								{
-									 if ($this->fileFilter($fileObj,$args) === false)
+									 if ($this->fileFilter($fileObj, $args, $names) === false)
 									 {
 									 	$fileObj = null;
 								 	 }
@@ -450,7 +456,6 @@ class DirectoryModel extends \ShortPixel\Model
                 	$fileArray[] = $fileObj;
             }
         }
-        closedir($handle);
     }
 
 /*
@@ -474,9 +479,10 @@ class DirectoryModel extends \ShortPixel\Model
    *
    * @param FileModel $file The candidate file.
    * @param array     $args Filter args (see getFiles() defaults).
+   * @param array     $names File names present in the directory, as array keys. Without them no companion is found.
    * @return bool True to keep the file in the result set, false to drop it.
    */
-  private function fileFilter(FileModel $file, $args)
+  private function fileFilter(FileModel $file, $args, $names = []): bool
   {
      $filter = true;
 
@@ -524,22 +530,15 @@ class DirectoryModel extends \ShortPixel\Model
      // Filter Avif / Webp files if there is a filebase exists ( i.e. there is a jgp / png file present )
     if ($filter === true && ('webp' === $file->getExtension() || 'avif' === $file->getExtension()))
     {
-      
-      $base = $file->getFileDir() . $file->getFileBase(); 
-
-      $extensions = implode(',', CustomImageModel::PROCESSABLE_EXTENSIONS);
-      $glob_pattern = $base . '.{' . $extensions . '}';
-
-
-      $otherFiles = glob($glob_pattern, \GLOB_BRACE);
-
-      // This should always match because the current file (ie webp) is also a processable. More than that -> no. 
-      if (count($otherFiles) > 1)
+      foreach (CustomImageModel::PROCESSABLE_EXTENSIONS as $extension)
       {
-         $filter = false; 
+        if ($extension !== $file->getExtension() && isset($names[$file->getFileBase() . '.' . $extension]))
+        {
+           $filter = false;
+           break;
+        }
       }
-
-    }     
+    }
 
      return $filter;
   }

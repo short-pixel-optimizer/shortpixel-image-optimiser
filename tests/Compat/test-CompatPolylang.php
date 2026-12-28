@@ -212,6 +212,27 @@ class CompatPolylangTest extends SPIO_IntegrationTestCase {
 		);
 	}
 
+	/**
+	 * A translation can lack attachment metadata. Restoring the original must
+	 * finish, and must not write partial metadata to that translation.
+	 *
+	 * @return void
+	 */
+	public function test_restore_skips_the_metadata_of_a_duplicate_without_metadata() {
+		$id     = $this->uploadFixture( 'fixture-small.jpg' );
+		$dup_id = $this->createPolylangDuplicate( $id );
+
+		$this->purgeQueueTable();
+		$this->optimizeAttachment( $id );
+		$this->assertTrue( $this->freshImageModel( $id )->isOptimized(), 'Precondition: the original is optimized.' );
+
+		delete_post_meta( $dup_id, '_wp_attachment_metadata' );
+
+		$this->assertTrue( $this->freshImageModel( $id )->restore(), 'The original restores.' );
+		$this->assertFalse( $this->freshImageModel( $id )->isOptimized(), 'The original is no longer optimized.' );
+		$this->assertFalse( wp_get_attachment_metadata( $dup_id ), 'The translation still has no metadata.' );
+	}
+
 	// -------------------------------------------------------------------
 	// Second translation after optimize must not re-optimize
 	// -------------------------------------------------------------------

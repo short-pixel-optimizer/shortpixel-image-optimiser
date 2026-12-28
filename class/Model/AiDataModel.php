@@ -552,6 +552,7 @@ class AiDataModel
         $post = get_post($attach_id);
 
         $filename = get_attached_file($attach_id);
+        $filebase = null; // stays unknown when the attachment has no file.
         if (false !== $filename) {
             $filebase = basename($filename);
         }

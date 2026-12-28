@@ -2760,7 +2760,7 @@ class AjaxController
 		}
 
 		$date = (isset($logData['date'])) ? UiHelper::formatTS($logData['date']) : false;
-		$content = trim($log->getContents());
+		$content = trim((string) $log->getContents()); // false when the file can't be read.
 		$lines = array_filter(explode(';', $content));
 
 		$headers = [

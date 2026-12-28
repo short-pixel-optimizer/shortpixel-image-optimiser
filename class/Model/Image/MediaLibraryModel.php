@@ -2883,8 +2883,11 @@ class MediaLibraryModel extends \ShortPixel\Model\Image\MediaLibraryThumbnailMod
 				//$this->removeLegacy(); // RemoveLegacy upwards already removed.
 
 				$duplicate_meta = wp_get_attachment_metadata($duplicate_id);
-				$duplicate_meta = array_merge($duplicate_meta, $wpmeta);
-				update_post_meta($duplicate_id, '_wp_attachment_metadata', $duplicate_meta);
+				// Without metadata on either side there is nothing to merge; don't update without data.
+				if (is_array($duplicate_meta) && is_array($wpmeta)) {
+					$duplicate_meta = array_merge($duplicate_meta, $wpmeta);
+					update_post_meta($duplicate_id, '_wp_attachment_metadata', $duplicate_meta);
+				}
 
 				if ($cleanRestore) {
 					$this->deleteMeta();

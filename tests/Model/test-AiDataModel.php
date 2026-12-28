@@ -638,4 +638,23 @@ class AiDataModelTest extends WP_UnitTestCase {
 		$this->assertNull( $this->getPrivate( $m, 'original' )['alt'] );
 		$this->assertNull( $this->getPrivate( $m, 'generated' )['alt'] );
 	}
+
+	public function test_getCurrentData_has_no_filebase_when_the_attachment_has_no_file() {
+		$attach_id = $this->makeAttachmentId();
+		add_filter( 'get_attached_file', '__return_false' ); // offload plugins and invalid attachments give false.
+
+		$current = ( new AiDataModel( $attach_id ) )->getCurrentData();
+
+		$this->assertArrayHasKey( 'filebase', $current );
+		$this->assertNull( $current['filebase'] );
+	}
+
+	public function test_getCurrentData_returns_the_file_name_as_filebase() {
+		$attach_id = $this->makeAttachmentId();
+		update_post_meta( $attach_id, '_wp_attached_file', '2024/01/photo.jpg' );
+
+		$current = ( new AiDataModel( $attach_id ) )->getCurrentData();
+
+		$this->assertSame( 'photo.jpg', $current['filebase'] );
+	}
 }

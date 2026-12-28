@@ -69,4 +69,31 @@ class AvifNoticeTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Fix your server', $html );
 		$this->assertStringContainsString( 'notice-dismiss-action', $html );
 	}
+
+	/**
+	 * A failed request makes get_headers() return false. A data: URL gives that
+	 * result without a network request or a PHP warning.
+	 */
+	public function test_check_reports_the_error_when_the_request_returns_no_headers() {
+		$m = new class() extends AvifNotice {
+			public $added = 0;
+			public function addManual( $args = array() ) {
+				$this->added++;
+			}
+		};
+
+		$plugin   = \wpSPIO();
+		$original = $this->getInherited( $plugin, 'plugin_url' );
+		$this->setInherited( $plugin, 'plugin_url', 'data:text/plain,' );
+		( new \ShortPixel\Controller\CacheController() )->deleteItem( 'avif_server_check' );
+
+		try {
+			$m->check();
+		} finally {
+			$this->setInherited( $plugin, 'plugin_url', $original );
+		}
+
+		$this->assertSame( 1, $m->added );
+		$this->assertStringContainsString( 'did not return valid HTTP headers', $this->getInherited( $m, 'error_detail' ) );
+	}
 }

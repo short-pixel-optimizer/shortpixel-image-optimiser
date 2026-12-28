@@ -322,4 +322,48 @@ class AjaxControllerTest extends WP_UnitTestCase {
 		// Sentinel: NO_ACTION must appear in the default branch of the switch.
 		$this->assertStringContainsString( 'self::NO_ACTION', $src );
 	}
+
+	// -----------------------------------------------------------------
+	// loadLogFile
+	// -----------------------------------------------------------------
+
+	/**
+	 * FileModel::getContents() returns false for a file that exists but can't be
+	 * read. The popup then shows only the header row.
+	 */
+	public function test_loadLogFile_shows_an_empty_log_when_the_file_is_unreadable() {
+		$bulk = new class() extends \ShortPixel\Controller\BulkController {
+			public function getLog( $logName ) {
+				return new class() {
+					public function getContents() {
+						return false;
+					}
+				};
+			}
+			public function getLogData( $fileName ) {
+				return array( 'type' => 'media', 'date' => 1700000000 );
+			}
+		};
+
+		$p = ( new ReflectionClass( \ShortPixel\Controller\BulkController::class ) )->getProperty( 'instance' );
+		$p->setAccessible( true );
+		$original = $p->getValue();
+		$p->setValue( null, $bulk );
+
+		$json        = new stdClass();
+		$json->media = new stdClass();
+
+		try {
+			$json = $this->invokeProtected(
+				$this->freshController(),
+				'loadLogFile',
+				array( $json, array( 'logFile' => 'bulk_media_1700000000', 'type' => 'media' ) )
+			);
+		} finally {
+			$p->setValue( null, $original );
+		}
+
+		$this->assertObjectNotHasProperty( 'is_error', $json->media );
+		$this->assertCount( 1, $json->media->results );
+	}
 }
