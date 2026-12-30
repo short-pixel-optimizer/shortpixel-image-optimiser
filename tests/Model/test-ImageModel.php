@@ -414,8 +414,9 @@ class ImageModelTest extends WP_UnitTestCase {
 	}
 
 	/*
-	 * setImageSize — populates $width and $height from getimagesize,
-	 * initialises to false when null so subsequent calls short-circuit.
+	 * setImageSize — populates $width and $height from getimagesize. They
+	 * stay null when the size can't be read; $imageSizeChecked records the
+	 * attempt, so get() does not repeat it.
 	 */
 
 	public function test_setImageSize_populates_width_and_height_from_a_real_image_file() {
@@ -435,7 +436,7 @@ class ImageModelTest extends WP_UnitTestCase {
 
 		// Rename the fixture file to a non-image extension so the check
 		// at the top of setImageSize (isExtensionExcluded → true) skips
-		// getimagesize and leaves the fields at their "false" init state.
+		// getimagesize and leaves both fields null.
 		$path = $model->getFullPath();
 		$txt  = $path . '.notanimage';
 		rename( $path, $txt );
@@ -448,10 +449,7 @@ class ImageModelTest extends WP_UnitTestCase {
 
 		$this->invokeProtected( $model2, 'setImageSize' );
 
-		// Sentinel: the null-initialisation branch at lines 301-308 sets
-		// both to false. Regression that skipped the init would leave
-		// them null, and the assertion would fail with null !== false.
-		// Human:  This test changed, because false set is removed, and remains null upon not set. 
+		// Unknown is null, never false: both properties are typed ?int.
 		$this->assertNull( $this->getProtected( $model2, 'width' ) );
 		$this->assertNull( $this->getProtected( $model2, 'height' ) );
 	}

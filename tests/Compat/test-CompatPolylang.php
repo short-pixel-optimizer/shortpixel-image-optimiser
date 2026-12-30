@@ -69,6 +69,25 @@ class CompatPolylangTest extends SPIO_IntegrationTestCase {
 	// Helpers
 	// -------------------------------------------------------------------
 
+	/**
+	 * Detach wpOffload::image_restore() from the restore action; does nothing
+	 * when WP Offload Media is not loaded. The WordPress test case puts all
+	 * hooks back after the test.
+	 */
+	private function detachOffloadRestore(): void {
+		global $wp_filter;
+		$hook = 'shortpixel/image/after_restore';
+
+		foreach ( isset( $wp_filter[ $hook ] ) ? $wp_filter[ $hook ]->callbacks : array() as $priority => $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				$function = $callback['function'];
+				if ( is_array( $function ) && $function[0] instanceof \ShortPixel\External\Offload\wpOffload && 'image_restore' === $function[1] ) {
+					remove_action( $hook, $function, $priority );
+				}
+			}
+		}
+	}
+
 	/** Fresh MediaLibraryModel for the given attachment id. */
 	private function freshImageModel( int $attachment_id ) {
 		return \wpSPIO()->filesystem()->getImage( $attachment_id, 'media', false );
@@ -216,6 +235,11 @@ class CompatPolylangTest extends SPIO_IntegrationTestCase {
 	 * A translation can lack attachment metadata. Restoring the original must
 	 * finish, and must not write partial metadata to that translation.
 	 *
+	 * With WP Offload Media active, wpOffload::image_restore() regenerates the
+	 * thumbnails after the restore and so creates full metadata for the
+	 * translation. That step is detached here: it would hide what restore()
+	 * itself writes.
+	 *
 	 * @return void
 	 */
 	public function test_restore_skips_the_metadata_of_a_duplicate_without_metadata() {
@@ -227,6 +251,7 @@ class CompatPolylangTest extends SPIO_IntegrationTestCase {
 		$this->assertTrue( $this->freshImageModel( $id )->isOptimized(), 'Precondition: the original is optimized.' );
 
 		delete_post_meta( $dup_id, '_wp_attachment_metadata' );
+		$this->detachOffloadRestore();
 
 		$this->assertTrue( $this->freshImageModel( $id )->restore(), 'The original restores.' );
 		$this->assertFalse( $this->freshImageModel( $id )->isOptimized(), 'The original is no longer optimized.' );

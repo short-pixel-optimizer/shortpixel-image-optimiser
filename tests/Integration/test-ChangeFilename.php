@@ -1596,12 +1596,6 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$this->assertStringContainsString( $new_base, get_option( 'spio_test_widget_image' ), 'The cached option must follow the rename.' );
 	}
 
-	/**
-	 * After a rename, Replacer2 (Classes\Updater) rewrites URLs in POSTMETA
-	 * (page builders: Elementor, Breakdance… keep image URLs there) with
-	 * direct SQL and then drops the post's cache entry in 'post_meta', so a
-	 * read through the object cache (Redis / Memcached) returns the new URL.
-	 */
 	/** @return array<string, array{string}> Which path the planted object names. */
 	public function plantedObjectPaths(): array {
 		return array(
@@ -1619,6 +1613,11 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 	 * WordPress core would instantiate it on the next read of that meta
 	 * (PHP object injection).
 	 *
+	 * The replacer does not search user meta by default. A site can add the
+	 * table through the `shortpixel/replacer/replacement_tables` filter, so
+	 * the test does the same. A second row with a plain URL shows that the
+	 * replacer really processed the user meta of this user.
+	 *
 	 * @dataProvider plantedObjectPaths
 	 */
 	public function test_rename_keeps_a_serialized_object_string_in_user_meta_inert( string $form ) {
@@ -1631,6 +1630,20 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$payload = 'O:14:"SPIO_POI_Probe":1:{s:4:"path";s:' . strlen( $path ) . ':"' . $path . '";}';
 		$user_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
 		update_user_meta( $user_id, 'description', $payload );
+		update_user_meta( $user_id, 'spio_test_plain_image', 'image:' . $url );
+
+		add_filter(
+			'shortpixel/replacer/replacement_tables',
+			static function ( $tables ) {
+				$tables['usermeta'] = array(
+					'id'          => 'umeta_id',
+					'value'       => 'meta_value',
+					'main_id'     => 'user_id',
+					'cache_group' => 'user_meta',
+				);
+				return $tables;
+			}
+		);
 
 		global $wpdb;
 		$sql    = $wpdb->prepare( "SELECT meta_value FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = 'description'", $user_id );
@@ -1643,6 +1656,10 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		list( $result ) = $this->renameViaEngine( $attachment_id, $new_base );
 		$this->assertTrue( $result, 'Sentinel: the rename succeeded.' );
 
+		// SENTINEL: without it this test passes when user meta is not searched at all.
+		$plain = (string) $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = 'spio_test_plain_image'", $user_id ) );
+		$this->assertStringContainsString( $new_base, $plain, 'Sentinel: the replacer rewrote the plain URL in user meta.' );
+
 		$this->assertSame( $before, (string) $wpdb->get_var( $sql ), 'The stored row is unchanged, outer layer included.' );
 
 		wp_cache_delete( $user_id, 'user_meta' );
@@ -1651,6 +1668,12 @@ class ChangeFilenameTest extends SPIO_AjaxTestCase {
 		$this->assertSame( $payload, $read );
 	}
 
+	/**
+	 * After a rename, Replacer2 (Classes\Updater) rewrites URLs in POSTMETA
+	 * (page builders: Elementor, Breakdance… keep image URLs there) with
+	 * direct SQL and then drops the post's cache entry in 'post_meta', so a
+	 * read through the object cache (Redis / Memcached) returns the new URL.
+	 */
 	public function test_rename_refreshes_the_cached_postmeta_with_the_new_url() {
 		$this->_setRole( 'administrator' );
 		$attachment_id = $this->uploadFixture( 'fixture-small.jpg' );
