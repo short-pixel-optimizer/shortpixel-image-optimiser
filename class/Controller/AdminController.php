@@ -381,9 +381,12 @@ class AdminController extends \ShortPixel\Controller
 		 * when the extension is not in the list of convertable types or when no placeholder
 		 * has been set on the media item.
 		 *
-		 * @param string $url     The original attachment URL.
-		 * @param int    $post_id The attachment post ID.
-		 * @return string The (possibly rewritten) attachment URL.
+		 * Other callbacks on wp_get_attachment_url can pass false or null for 'no URL';
+		 * such a value is returned as it is.
+		 *
+		 * @param string|mixed $url     The original attachment URL.
+		 * @param int          $post_id The attachment post ID.
+		 * @return string|mixed The (possibly rewritten) attachment URL, or the value that is not a string unchanged.
 		 */
 		public function checkPlaceHolder($url, $post_id)
 		{

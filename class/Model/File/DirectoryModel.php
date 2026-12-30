@@ -9,7 +9,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 use ShortPixel\ShortPixelLogger\ShortPixelLogger as Log;
 
 use ShortPixel\Helper\UtilHelper as UtilHelper;
-use ShortPixel\Model\Image\CustomImageModel;
 use ShortPixel\Model\Image\ImageModel;
 
 /* Model for Directories

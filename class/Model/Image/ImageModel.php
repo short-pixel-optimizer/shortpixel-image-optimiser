@@ -144,10 +144,10 @@ abstract class ImageModel extends \ShortPixel\Model\File\FileModel
 		protected $recordChanged = false;
 
     // NOTE: The properties below are runtime-derived. Persistent state lives on $image_meta.
-    /** @var string|int|null Image width in pixels; lazily populated by setImageSize(). */
+    /** @var int|null Image width in pixels, null when unknown; lazily populated by setImageSize(). */
     protected ?int $width = null;
 
-    /** @var string|int|null Image height in pixels; lazily populated by setImageSize(). */
+    /** @var int|null Image height in pixels, null when unknown; lazily populated by setImageSize(). */
     protected ?int $height = null;
 
     /** @var bool True once setImageSize() ran, so a failed lookup is not repeated on every get(). */
