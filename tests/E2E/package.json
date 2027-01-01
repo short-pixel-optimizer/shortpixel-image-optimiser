@@ -9,7 +9,7 @@
     "report": "playwright show-report artifacts/html-report"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^24.19.4",
     "typescript": "^5.6.0"
   }
